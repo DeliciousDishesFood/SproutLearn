@@ -46,3 +46,7 @@ Thumbs.db
 deploy/mysql_data/
 deploy/redis_data/
 deploy/qdrant_data/
+
+# 参赛资料：Office 临时锁文件与大体积素材包不入库
+docs/比赛/~$*.md
+docs/比赛/*.zip
