@@ -7,16 +7,38 @@ import json
 from typing import Any, Callable
 
 import httpx
+import redis
 from loguru import logger
 from websockets import connect
 
 from app.config import get_settings
+from app.redis_client import get_redis_client
 from app.services.bot_chat_service import split_for_qq
 from app.services.qq_bot import client
 
 GATEWAY_URL = "https://api.sgroup.qq.com/gateway"
 INTENTS = 1 << 25  # GROUP_AT_MESSAGE_CREATE / C2C 消息事件
 RECONNECT_SECONDS = 5
+# 事件去重窗口：覆盖平台重投/断线重连的常见重放时间。
+EVENT_DEDUPE_TTL_SECONDS = 600
+
+
+def claim_event(event_id: str) -> bool:
+    """Redis SETNX 认领事件 ID；返回 True 表示首次处理。
+
+    Redis 不可用时降级放行并记录 WARN（与限流同口径），不阻断消息链路。
+    """
+    if not event_id:
+        return True
+    try:
+        client_redis = get_redis_client()
+        claimed = client_redis.set(
+            f"qq:event:{event_id}", "1", nx=True, ex=EVENT_DEDUPE_TTL_SECONDS
+        )
+        return bool(claimed)
+    except redis.RedisError as exc:
+        logger.warning("qq event dedupe redis unavailable: {}", exc)
+        return True
 
 
 async def fetch_gateway_url(token: str) -> str:
@@ -86,6 +108,11 @@ async def run_gateway(on_event: Callable[[dict[str, Any]], Any]) -> None:
                             "C2C_MESSAGE_CREATE",
                         ):
                             event_d = payload.get("d") or {}
+                            event_id = str(event_d.get("id") or "")
+                            claimed = await asyncio.to_thread(claim_event, event_id)
+                            if not claimed:
+                                logger.info("qq event duplicate ignored id={}", event_id)
+                                continue
                             reply = await asyncio.to_thread(on_event, payload)
                             if reply:
                                 _attach_event_ref(reply, event_d)

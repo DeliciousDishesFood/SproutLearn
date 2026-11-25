@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.deps import CurrentUser
 from app.exceptions import AppException, ErrorCode
+from app.middleware import rate_limit
 from app.models.paper import Paper
 from app.repositories.attempt_repo import AttemptRepository
 from app.repositories.paper_repo import PaperRepository
@@ -48,13 +49,13 @@ def _redis():
 
 
 def _check_rate_limit(student_id: int) -> None:
-    """同学生 3 秒 1 次 + 每天 40 次；Redis 故障时降级放行。"""
+    """同学生 3 秒 1 次 + 每天 40 次；Redis 故障时切换进程内补偿限流。"""
+    cooldown_key = cache_keys.ask_sprout_cooldown_key(student_id)
+    daily_key = cache_keys.ask_sprout_daily_key(student_id, date.today().isoformat())
     try:
         client = _redis()
-        cooldown_key = cache_keys.ask_sprout_cooldown_key(student_id)
         if not client.set(cooldown_key, "1", nx=True, ex=COOLDOWN_SECONDS):
             raise AppException(ErrorCode.RATE_LIMITED, "操作过于频繁，请 3 秒后再问")
-        daily_key = cache_keys.ask_sprout_daily_key(student_id, date.today().isoformat())
         count = client.incr(daily_key)
         if count == 1:
             client.expire(daily_key, DAILY_WINDOW_SECONDS)
@@ -62,8 +63,12 @@ def _check_rate_limit(student_id: int) -> None:
             raise AppException(ErrorCode.RATE_LIMITED, "今日提问次数已达上限，请明天再来")
     except AppException:
         raise
-    except Exception as exc:  # noqa: BLE001 - Redis 故障不阻塞练习问答
-        logger.warning("ask sprout redis unavailable, degrade to allow: {}", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001 - Redis 故障不阻塞练习问答，但保留兜底限流
+        logger.warning("ask sprout redis unavailable, use local limiter: {}", type(exc).__name__)
+        if not rate_limit.local_hit(cooldown_key, 1, COOLDOWN_SECONDS):
+            raise AppException(ErrorCode.RATE_LIMITED, "操作过于频繁，请 3 秒后再问")
+        if not rate_limit.local_hit(daily_key, DAILY_LIMIT, DAILY_WINDOW_SECONDS):
+            raise AppException(ErrorCode.RATE_LIMITED, "今日提问次数已达上限，请明天再来")
 
 
 def _load_attempt(db: Session, current: CurrentUser, attempt_id: int):

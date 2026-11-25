@@ -235,13 +235,18 @@ function onBlank(event: Event): void {
   outline-color: var(--lime-hi);
 }
 
+/* 原生控件视觉隐藏但可聚焦：固定到视口原点，避免 label 激活时浏览器为
+   “滚动到聚焦元素”而改写横向 scroll-snap 容器的位置（手机端跳题根因）。 */
 .option__native {
-  position: absolute;
+  position: fixed;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
-  margin: -1px;
+  margin: 0;
   padding: 0;
   border: 0;
+  opacity: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;

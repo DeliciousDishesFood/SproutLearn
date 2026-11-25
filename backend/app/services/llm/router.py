@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -24,6 +25,12 @@ class CircuitState:
     open_until: float = 0.0
 
 
+# 进程级熔断状态：build_router 每次请求新建路由对象，但熔断计数必须跨请求共享，
+# 否则 workers=2 时每次请求都会先真实调用一次故障厂商。
+_SHARED_CIRCUITS: dict[str, CircuitState] = {}
+_SHARED_CIRCUITS_LOCK = threading.Lock()
+
+
 @dataclass
 class ModelRouter:
     """按配置顺序调用 provider；失败切换并写 JSON 审计。"""
@@ -33,10 +40,18 @@ class ModelRouter:
     breaker_cooldown_seconds: float = BREAKER_COOLDOWN_SECONDS
     clock: Callable[[], float] = time.monotonic
     audit_sink: list[dict[str, Any]] | None = None
+    # 生产路径由 build_router 开启：熔断状态挂到进程级共享表；测试直接构造时保持隔离。
+    shared_circuits: bool = False
     _circuits: dict[str, CircuitState] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
-        self._circuits = {provider.name: CircuitState() for provider in self.providers}
+        if self.shared_circuits:
+            with _SHARED_CIRCUITS_LOCK:
+                for provider in self.providers:
+                    _SHARED_CIRCUITS.setdefault(provider.name, CircuitState())
+            self._circuits = _SHARED_CIRCUITS
+        else:
+            self._circuits = {provider.name: CircuitState() for provider in self.providers}
 
     def _audit(self, from_name: str | None, to_name: str | None, reason: str, attempt: int) -> None:
         event = {
@@ -128,6 +143,6 @@ class ModelRouter:
 
 
 def build_router(settings: Settings | None = None) -> ModelRouter:
-    """从 Settings 构造路由；测试可传入自定义 providers。"""
+    """从 Settings 构造路由；熔断状态走进程级共享表，跨请求生效。"""
     current = settings or get_settings()
-    return ModelRouter(providers=build_chain(current))
+    return ModelRouter(providers=build_chain(current), shared_circuits=True)

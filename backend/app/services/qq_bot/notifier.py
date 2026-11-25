@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +19,8 @@ from app.services.qq_bot import client
 from app.utils.time import fmt_dt, now_naive
 
 PERMISSION_MESSAGE = "QQ 未允许机器人向该群主动发言，请由群主在手机 QQ 中开启主动发言权限。"
+# 相同公告在窗口内重复提交视为同一次推送，避免双击/重试造成重复刷屏。
+ANNOUNCEMENT_DEDUPE_SECONDS = 600
 SKIP_MESSAGES = {
     "qq_disabled": "QQ 机器人总开关未开启",
     "class_missing": "班级不存在",
@@ -355,6 +358,66 @@ def send_due_soon(
         return False
 
 
+def _announcement_key(class_id: int, title: str, body: str) -> str:
+    """公告幂等键：同班同标题同正文视为同一条公告。"""
+    raw = f"{class_id}\n{title}\n{body}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:32]
+
+
+def _start_announcement_notice(
+    db: Session, *, class_id: int, title: str, body: str
+) -> tuple[BotNotice | None, NoticeResult | None]:
+    """创建/复用公告通知记录；窗口内重复提交返回跳过，不重复推送。"""
+    key = _announcement_key(class_id, title, body)
+    existing = db.query(BotNotice).filter(BotNotice.dedupe_key == key).one_or_none()
+    if existing is not None:
+        if existing.status == "sent" and existing.sent_at is not None:
+            elapsed = (now_naive() - existing.sent_at).total_seconds()
+            if elapsed < ANNOUNCEMENT_DEDUPE_SECONDS:
+                return existing, NoticeResult(
+                    "skipped",
+                    "already_notified",
+                    SKIP_MESSAGES["already_notified"],
+                    attempt_count=existing.attempt_count or 0,
+                    sent_at=existing.sent_at,
+                )
+        existing.status = "pending"
+        existing.reason = None
+        existing.error_code = None
+        existing.error_message = None
+        existing.last_attempt_at = now_naive()
+        existing.attempt_count = int(existing.attempt_count or 0) + 1
+        db.commit()
+        db.refresh(existing)
+        return existing, None
+    notice = BotNotice(
+        class_id=class_id,
+        paper_id=None,
+        dedupe_key=key,
+        kind="announcement",
+        status="pending",
+        attempt_count=1,
+        last_attempt_at=now_naive(),
+    )
+    db.add(notice)
+    try:
+        db.commit()
+    except Exception:  # noqa: BLE001 - 并发重复提交触发唯一键冲突，按幂等跳过
+        db.rollback()
+        existing = db.query(BotNotice).filter(BotNotice.dedupe_key == key).one_or_none()
+        if existing is not None:
+            return existing, NoticeResult(
+                "skipped",
+                "already_notified",
+                SKIP_MESSAGES["already_notified"],
+                attempt_count=existing.attempt_count or 0,
+                sent_at=existing.sent_at,
+            )
+        return None, _skip("notice_create_failed")
+    db.refresh(notice)
+    return notice, None
+
+
 def send_announcement(
     db: Session, *, class_id: int, title: str, body: str
 ) -> bool:
@@ -362,14 +425,33 @@ def send_announcement(
     if skip_result is not None or not config.notify_assignment:
         return False
     content = f"【班级公告】{title}\n{body}"
+    notice, existing_result = _start_announcement_notice(
+        db, class_id=class_id, title=title, body=body
+    )
+    if existing_result is not None:
+        logger.info(
+            "qq announcement skipped class_id={} reason={}", class_id, existing_result.reason
+        )
+        return False
+    assert notice is not None
     try:
-        client.send_group_message(config.group_openid, content)
+        result = client.send_group_message(config.group_openid, content)
+        _finish(db, notice, status="sent", reason="sent", message_id=result.get("message_id"))
         return True
     except client.QQBotError as exc:
+        reason, message = _classify_error(exc)
         logger.warning(
             "qq announcement failed class_id={} reason={} error_code={}",
             class_id,
-            _classify_error(exc)[0],
+            reason,
             exc.code,
+        )
+        _finish(
+            db,
+            notice,
+            status="failed",
+            reason=reason,
+            error_code=str(exc.code) if exc.code else None,
+            error_message=message,
         )
         return False

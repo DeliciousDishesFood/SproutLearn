@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+import app.services.llm.router as router_module
 from app.config import get_settings
 from app.services.llm.base import AllProvidersFailed, LLMResult
 from app.services.llm.errors import LLMConfigError, LLMError
@@ -94,6 +95,42 @@ def test_router_all_failed_raises_without_leaking_keys():
         router.chat([{"role": "user", "content": "hi"}])
     text = str(exc_info.value.attempts)
     assert "secret" not in text.lower() and "api_key" not in text.lower()
+
+
+def test_shared_circuit_state_across_router_instances():
+    """build_router 每次请求新建路由对象，但熔断计数必须跨实例共享。"""
+    now = [1000.0]
+    router_module._SHARED_CIRCUITS.clear()
+    try:
+        amd_first = FakeProvider(
+            "amd", results=[LLMError(LLMError.SERVER_ERROR, "500") for _ in range(3)]
+        )
+        fallback_first = FakeProvider("fallback", results=["ok"] * 3)
+        first = ModelRouter(
+            [amd_first, fallback_first],
+            shared_circuits=True,
+            clock=lambda: now[0],
+            breaker_threshold=3,
+            breaker_cooldown_seconds=60,
+        )
+        for _ in range(3):
+            assert first.chat([{"role": "user", "content": "hi"}]).content == "ok"
+        assert first.breaker_open("amd") is True
+
+        # 新请求新建的路由实例应直接看到已打开的熔断，不再调用故障厂商
+        amd_second = FakeProvider("amd", results=["should-not-call"])
+        fallback_second = FakeProvider("fallback", results=["ok"])
+        second = ModelRouter(
+            [amd_second, fallback_second],
+            shared_circuits=True,
+            clock=lambda: now[0],
+            breaker_threshold=3,
+            breaker_cooldown_seconds=60,
+        )
+        assert second.chat([{"role": "user", "content": "hi"}]).content == "ok"
+        assert amd_second.calls == 0
+    finally:
+        router_module._SHARED_CIRCUITS.clear()
 
 
 def test_unknown_provider_raises_config_error():

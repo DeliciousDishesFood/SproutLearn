@@ -121,6 +121,69 @@ def test_notice_skip_reason_and_diagnostics(client, teacher_token, klass, monkey
     assert data["last_notice"] is None or "reason" in data["last_notice"]
 
 
+def test_announcement_notice_persists_and_dedupes(client, teacher_token, klass, monkeypatch):
+    _config(client, teacher_token, klass["id"])
+    _set_group(client, klass["id"])
+    monkeypatch.setattr(notifier, "get_settings", lambda: SimpleNamespace(qq_bot_enabled=True))
+    sent: list[str] = []
+
+    def success(group, content, **kwargs):
+        sent.append(content)
+        return {"message_id": "m-ann"}
+
+    monkeypatch.setattr(qq_client, "send_group_message", success)
+    payload = {"title": "班级通知", "body": "明天带课本"}
+
+    first = client.post(
+        f"/api/v1/classes/{klass['id']}/announcements",
+        headers=auth(teacher_token),
+        json=payload,
+    )
+    assert first.status_code == 200, first.text
+    with client.testing_session() as db:
+        notice = db.query(BotNotice).filter(BotNotice.kind == "announcement").one()
+        assert notice.paper_id is None
+        assert notice.dedupe_key
+        assert notice.status == "sent"
+        assert notice.reason == "sent"
+        assert notice.message_id == "m-ann"
+        assert notice.attempt_count == 1
+
+    # 相同内容重复提交：窗口内幂等跳过，不重复调用 QQ
+    second = client.post(
+        f"/api/v1/classes/{klass['id']}/announcements",
+        headers=auth(teacher_token),
+        json=payload,
+    )
+    assert second.status_code == 200, second.text
+    assert len(sent) == 1
+    with client.testing_session() as db:
+        assert db.query(BotNotice).filter(BotNotice.kind == "announcement").count() == 1
+
+    # 发送失败：状态、原因与错误码落库
+    def denied(group, content, **kwargs):
+        raise qq_client.QQBotError(
+            "QQ 错误码 40034105: 主动消息失败, 无权限", code="40034105", status=403
+        )
+
+    monkeypatch.setattr(qq_client, "send_group_message", denied)
+    third = client.post(
+        f"/api/v1/classes/{klass['id']}/announcements",
+        headers=auth(teacher_token),
+        json={"title": "班级通知", "body": "改期到周五"},
+    )
+    assert third.status_code == 200, third.text
+    with client.testing_session() as db:
+        failed = (
+            db.query(BotNotice)
+            .filter(BotNotice.kind == "announcement", BotNotice.status == "failed")
+            .one()
+        )
+        assert failed.reason == "qq_permission_denied"
+        assert failed.error_code == "40034105"
+        assert failed.attempt_count == 1
+
+
 def _chat_router(monkeypatch, content=None, raises=None):
     class Router:
         def __init__(self):

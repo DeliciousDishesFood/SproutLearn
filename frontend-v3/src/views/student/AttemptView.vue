@@ -90,6 +90,7 @@ function isAnswered(questionId: number): boolean {
 function applyAnswer(question: AttemptQuestion, value: unknown): void {
   if (expired.value || attempt.value?.status !== 'doing') return
   setAnswer(question.id, value)
+  syncSlideToQuestion(question.id)
 }
 
 function setAnswer(questionId: number, value: unknown): void {
@@ -171,12 +172,21 @@ async function retrySaves(): Promise<void> {
 const swipeEl = ref<HTMLElement | null>(null)
 let suppressSlideSync = 0
 let slideTimer: number | null = null
+let pointerActive = false
+let answerGuardUntil = 0
 
 function readSlide(): void {
   const el = swipeEl.value
   if (!el || !el.clientWidth) return
+  // 手指仍按在屏幕上（含 fling 途中）不提交题号，避免中间位置被四舍五入到相邻题。
+  if (pointerActive) return
   if (Date.now() < suppressSlideSync) return
-  const index = Math.round(el.scrollLeft / el.clientWidth)
+  // 刚点选过选项：浏览器为聚焦隐藏控件产生的回卷不应改写题号。
+  if (Date.now() < answerGuardUntil) return
+  const width = el.clientWidth
+  const index = Math.round(el.scrollLeft / width)
+  // 只接受真正吸附到整页边界的位置；惯性未停或聚焦回卷会停在中间态。
+  if (Math.abs(el.scrollLeft - index * width) > 2) return
   if (index >= 0 && index < questions.value.length && index !== currentIndex.value) {
     currentIndex.value = index
     clearSelection()
@@ -186,13 +196,35 @@ function readSlide(): void {
 
 function onSlideScroll(): void {
   if (slideTimer) window.clearTimeout(slideTimer)
-  slideTimer = window.setTimeout(readSlide, 140)
+  slideTimer = window.setTimeout(readSlide, 160)
+}
+
+function onSwipePointerDown(): void {
+  pointerActive = true
+}
+
+function releaseSwipePointer(): void {
+  pointerActive = false
+}
+
+/** 点选发生在惯性未停的瞬间时，以被点选的题为准吸附，避免回卷后跳到相邻题。 */
+function syncSlideToQuestion(questionId: number): void {
+  const el = swipeEl.value
+  if (!el || !el.clientWidth) return
+  const index = questions.value.findIndex((question) => question.id === questionId)
+  if (index < 0 || index === currentIndex.value) {
+    answerGuardUntil = Date.now() + 650
+    return
+  }
+  currentIndex.value = index
+  answerGuardUntil = Date.now() + 650
+  scrollToSlide(index)
 }
 
 function scrollToSlide(index: number): void {
   const el = swipeEl.value
   if (!el || !el.clientWidth) return
-  suppressSlideSync = Date.now() + 520
+  suppressSlideSync = Date.now() + 650
   el.scrollTo({ left: index * el.clientWidth, behavior: 'smooth' })
 }
 
@@ -330,10 +362,14 @@ watch(currentIndex, () => {
 
 onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
+  window.addEventListener('pointerup', releaseSwipePointer)
+  window.addEventListener('pointercancel', releaseSwipePointer)
   void load()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
+  window.removeEventListener('pointerup', releaseSwipePointer)
+  window.removeEventListener('pointercancel', releaseSwipePointer)
   timers.forEach((timer) => window.clearTimeout(timer))
   timers.clear()
   if (slideTimer) window.clearTimeout(slideTimer)
@@ -398,7 +434,12 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="att-qbody att-qbody--swipe" aria-label="滑动切换题目">
-              <div ref="swipeEl" class="att-swipe" @scroll="onSlideScroll">
+              <div
+                ref="swipeEl"
+                class="att-swipe"
+                @scroll="onSlideScroll"
+                @pointerdown="onSwipePointerDown"
+              >
                 <div v-for="question in questions" :key="question.id" class="att-slide">
                   <div class="att-slide__head">
                     <span class="att-slide__index mono">QUESTION {{ pad(question.seq) }}</span>

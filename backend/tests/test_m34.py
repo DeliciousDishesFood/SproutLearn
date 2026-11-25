@@ -6,6 +6,8 @@ import asyncio
 import json
 from datetime import datetime, timedelta
 
+import redis
+
 from app.models.answer_record import AnswerRecord
 from app.models.bot_notice import BotNotice
 from app.models.class_bot_config import ClassBotConfig
@@ -363,6 +365,20 @@ def test_passive_c2c_reply_carries_msg_id_and_seq(monkeypatch):
     body = calls[0][1]["json"]
     assert body["msg_id"] == "event-2"
     assert body["msg_seq"] == 1
+
+
+def test_gateway_event_dedupe_claims_once(client, monkeypatch):
+    """同一事件 ID 只认领一次；Redis 异常时降级放行。"""
+    assert gateway.claim_event("event-dup") is True
+    assert gateway.claim_event("event-dup") is False
+    assert gateway.claim_event("") is True
+
+    class BrokenRedis:
+        def set(self, *args, **kwargs):
+            raise redis.RedisError("down")
+
+    monkeypatch.setattr(gateway, "get_redis_client", lambda: BrokenRedis())
+    assert gateway.claim_event("event-redis-down") is True
 
 
 def test_gateway_send_reply_uses_event_message_ref(monkeypatch):
