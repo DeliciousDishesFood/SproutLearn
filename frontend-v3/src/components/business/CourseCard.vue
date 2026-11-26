@@ -29,8 +29,7 @@ defineEmits<{
         <BaseBadge v-if="active" tone="lime">当前课程</BaseBadge>
       </span>
       <span class="course-card__sub">
-        {{ item.class_name || '—' }}
-        <template v-if="item.roster_no"> · 学号 {{ item.roster_no }}</template>
+        {{ item.course_name || '未命名课程' }} · {{ item.teacher_name || '——' }}
       </span>
 
       <span class="course-card__stats">
