@@ -1,7 +1,7 @@
 # 青芽 SproutLearn · M-A 账号体系分册
 
 > 状态：**契约冻结 v1.1（2026-11-25）**（双审 P0/P1 归零、勘误抽查通过；自本版起作为 M-A 开发依据）
-> 版本：M-A v1.1（2026-11-25 双审返工 + 勘误批次，84 条 AC）
+> 版本：M-A v1.1（2026-11-25 双审返工 + 勘误批次，85 条 AC）
 > 日期：2026-11-25
 > 上游：`docs/prd/青芽二次迭代PRD-总册.md`、`docs/青芽二次迭代设计纪要（初稿）.md`
 > 事实基线：`E:\ai-dev-projects\SproutLearn`，`main` @ `33a6b8b` + 2026-11-25 工作区
@@ -284,7 +284,7 @@ def resolve_qq_class(db, *, openid: str, student_id: int | None,
 
 #### 3.1.2 升级步骤（按序独立 DDL，非事务）
 
-> **语义纠正（B-05）**：MySQL 8.0 的 DDL 会隐式提交，Alembic 的 `upgrade()` 不是单事务，任何一步失败都无法自动回滚。因此本迁移按「语句级原子、步骤级可重入」设计：每条 ALTER 自身原子，失败后按「失败处置」人工修复再重跑；`downgrade()` 只保证结构可逆，不保证数据无损。
+> **语义纠正（B-05）**：MySQL 8.0 的 DDL 会隐式提交，Alembic 的 `upgrade()` 不是单事务，任何一步失败都无法自动回滚。因此本迁移按「语句级原子、步骤级可重入」设计：每条 ALTER 自身原子，失败后按「失败处置」人工修复再重跑；`downgrade()` 只保证结构可逆，不保证数据无损（有损项见 §3.1.4）。
 
 | # | DDL（单条语句） | 锁策略 | 失败处置 | 对应 downgrade |
 |---|---|---|---|---|
@@ -346,13 +346,19 @@ SELECT COUNT(*) FROM class_enrollment e
 顺序与升级相反：
 
 1. 删除 `class_enrollment`（**会丢失迁移后新增的入班关系**，回滚前必须导出）；
-2. `qq_binding.class_id` 恢复 `NOT NULL`（存在 NULL 行时先回填或删除，回填规则：取该学生唯一 active enrollment）；
+2. `qq_binding.class_id` 恢复 `NOT NULL`（存在 NULL 行时先回填或删除，回填规则见下方有损性声明）；
 3. 删除 `teacher` 唯一键与新列；
-4. `student.class_id` 恢复 `NOT NULL`（存在 NULL 行时回填：取该学生唯一 active enrollment；多班学生无法回填，必须人工指定）；
+4. `student.class_id` 恢复 `NOT NULL`（存在 NULL 行时回填，回填规则见下方有损性声明）；
 5. `student.student_no` 恢复 `NOT NULL`（无学号学生需先补值）；
 6. 删除 `student` 唯一键与新列。
 
-> 回滚不是无损操作，必须在迁移前留备份；演示库回滚演练见 §3.5。
+> **0014 downgrade 有损性声明（B1/B2 验收修正）**：`0014` 的 downgrade **仅用于升级失败后的结构回滚，不承诺数据无损**。
+>
+> - 多班学生的 `student.class_id` / `qq_binding.class_id` 回填为任意一条 `status = 1` 的 enrollment（实现为 `SELECT ... WHERE student_id = ... AND status = 1 LIMIT 1`）；不保证是当前激活班，`student` 与 `qq_binding` 的回填结果也可能不一致；`class_enrollment` 删除后多班关系不可恢复；
+> - 若学生在 `class_enrollment` 中**没有** `status = 1` 的记录，则上述子查询结果为 NULL（即使升级前有 legacy 值也会被覆盖为 NULL），downgrade 会在随后的 `MODIFY ... NOT NULL` 处失败；须人工补值或删除该类 `qq_binding` 行后再重跑；
+> - `teacher.email` 由 `VARCHAR(254)` 回退为 `VARCHAR(120)`：超长值在严格 SQL 模式下报错、非严格模式下被截断，均不可逆；回退前须先清洗/截断并留档。
+>
+> 因此：**0014 downgrade 仅用于失败回滚，不承诺数据无损；多班场景禁止 downgrade 回 1:1**（回滚会丢失迁移后的多班关系）。确需回滚时先全库备份、导出 `class_enrollment` 全表，并在副本库演练（§3.5）；回滚后按业务需要人工重建 1:1 归属关系。
 
 ### 3.2 迁移 2：`0015_drop_legacy_class_columns`
 
@@ -453,7 +459,7 @@ alembic downgrade -1
 alembic upgrade head
 ```
 
-> 禁止在演示主库直接演练 downgrade；必须在副本库完成一次再操作主库。
+> 禁止在演示主库直接演练 downgrade；必须在副本库完成一次再操作主库。演练只验证结构可逆，不得以「演练成功」推断数据无损；0014 downgrade 的有损性见 §3.1.4。
 
 **迁移前强制闸门（A-U2，两项 UNVERIFIABLE 不得静默跳过）**：
 
@@ -680,13 +686,14 @@ alembic upgrade head
 | 鉴权 | 学生 / 教师 |
 | 限流 | 同 §4.3 |
 | 请求 | `{ "new_email", "password", "captcha_id", "captcha_code", "email_code" }` |
-| 响应 | `{ "email": "new@example.com", "email_verified": true, "token": "<新 token>" }` |
+| 响应 | `{ "email": "n***@example.com", "email_verified": true, "token": "<新 token>" }` |
 | 错误 | `40002`、`40003`、`40103`、`40914`、`40001` |
 
 规则：
 
 - 必须验证当前密码 + 新邮箱验证码；不允许仅凭登录态换绑；
 - 换绑成功后 `auth_version + 1`（踢掉其他设备），同时重新签发 token 并在响应体返回，当前设备用新 token 续期；旧 token 立即失效；
+- **响应不返回完整邮箱（遵循总册红线）**：`email` 字段仅返回掩码，掩码规则同 §4.13（本地部分保留首字符，其余 `***`）；前端如需展示完整值，只能取自用户本次输入；AC-MA-61 同口径；
 - 可选：向旧邮箱发送变更通知（非必需，未冻结，不做）。
 
 ### 4.8 改密（敏感操作追加邮箱验证码）
@@ -702,8 +709,9 @@ alembic upgrade head
 
 规则：
 
-- 当主体已绑定并验证邮箱时，`email_code` 必填（D-ITER-06 敏感操作）；
-- 未绑定邮箱的存量账号在 `must_bind_email` 状态下**允许先改密**，此时不要求邮箱码；改密成功后仍需完成邮箱绑定才能使用业务接口（避免与 `must_change_password` 互相锁死）；
+- **已绑定邮箱账号**（`email` 非空且 `email_verified = 1`）：必须校验 `email_code`（D-ITER-06 敏感操作）；缺失返回 `40001`，错误/过期返回 `40003 EMAIL_CODE_INVALID`；
+- **未绑定邮箱账号**（`email IS NULL OR email_verified = 0`）：不要求 `email_code`（无法收码，否则死锁），仅校验当前密码 `current_password`；改密成功后仍需完成邮箱绑定才能使用业务接口；
+- 上述判定与 §7.2 G2 白名单放行 `/auth/password/change` 的语义一致：G2 不拦截本接口，接口内部按账号是否完成邮箱验证决定是否要求邮箱码（避免与 `must_change_password` 互相锁死）；
 - 成功后 `auth_version + 1`，旧 token 全部失效（沿用现状 `password_service.change_password`）。
 
 ### 4.9 入班（邀请码）
@@ -1527,6 +1535,7 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | AC-MA-69 | 激活班级为 NULL 时学生业务接口返回 40916，不返回空列表 | 新注册学生直接访问 `/student/papers` |
 | AC-MA-70 | `/auth/password/change` 在 G2 下放行；`/me/enrollments/qr` 不被 G3 误拦 | 白名单矩阵逐路径断言 |
 | AC-MA-84 | 班级归档或 enrollment 失效（G3 拦截态）下，`DELETE /me/enrollments/{enrollment_id}` 仍可访问、不被 40916 误拦；退班成功后会话激活班级置空 | 归档班与失效关系两种前置各测，对照 §7.2.2 矩阵与 §7.2.4 白名单 |
+| AC-MA-85 | 存量未绑定学生 / 未验证教师登录后，访问任一非白名单业务接口均返回 `40306`；完成邮箱绑定后同一接口恢复 200；`/auth/me`、`/auth/email/bind`、`/auth/password/change`、`/auth/logout` 全程可通行 | 分别以「未绑定学生」「未验证教师」两种主体，对同一业务接口断言「拦截 40306 → 绑定 → 放行 200」；绑定前逐一请求四条白名单路径，断言均不返回 40306 |
 
 ### 8.11 试卷截止时间（B-08 补充）
 
@@ -1556,7 +1565,7 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | AC-MA-80 | `0015` downgrade 对称重建 `fk_student_class`、`fk_binding_class` 与索引 | 副本库 downgrade 后 `SHOW CREATE TABLE` |
 | AC-MA-81 | `0014` 分步 DDL 失败可按表处置重跑；`teacher.email` 120→254 成功且保留原值 | 构造超 120 字符邮箱 |
 
-**全册合计 84 条验收项（AC-MA-01～84）。**
+**全册合计 85 条验收项（AC-MA-01～85）。**
 
 ---
 
@@ -1572,6 +1581,7 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | 大表加列/改列锁表 | 演示环境短暂不可用 | 低峰执行；按 §3.1.2 的 `ALGORITHM/LOCK`；不支持 INPLACE 时降级 COPY 并安排停机 |
 | 回填中断 | 部分学生无 enrollment | 回填按 1000 行分批 + `NOT EXISTS`，可重复执行至 0 行 |
 | 迁移 2 不可逆 | 多班学生无法回到 1:1 | 迁移 2 前全库备份 + 副本演练；保留 `student_no` 影子列 |
+| 迁移 1 downgrade 有损 | 多班学生归属随机取一班；无 active enrollment 者在 `MODIFY ... NOT NULL` 处失败；超长 `teacher.email` 被截断或报错 | 仅用于失败回滚；多班场景禁止 downgrade 回 1:1；回滚前导出 `class_enrollment` + 全库备份，先清洗超长邮箱（§3.1.4） |
 | 外键未先删 | `DROP COLUMN` 报 ERROR 1828 | §3.2.2 固定先 `DROP FOREIGN KEY fk_student_class` / `fk_binding_class` |
 
 失败处置流程：
@@ -1589,7 +1599,7 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 ```
 单步失败 → 前向修复 + 幂等重跑（首选）
 结构损坏/数据错乱 → 停服 → 恢复备份 → 重新执行迁移
-迁移完整成功但业务异常 → 优先修代码；downgrade 会丢新 enrollment，非必要不用
+迁移完整成功但业务异常 → 优先修代码；downgrade 会丢新 enrollment，且 0014 downgrade 多班归属有损，非必要不用
 ```
 
 ### 9.2 未升级旧账号兼容窗口
@@ -1763,4 +1773,5 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | v1.1 | 2026-11-25 | R-02 | 勘误：§7.2.4 白名单补 `DELETE /api/v1/me/enrollments/{enrollment_id}` 与矩阵一致；§7.2.3 删除 `/me/enrollments*` 通配前缀，改逐条精确路径；新增 AC-MA-84 |
 | v1.1 | 2026-11-25 | R-03 | 勘误：新增 AC-MA-82（群内作业）、AC-MA-83（群内成绩）；§3.2.1 五链路闸门逐条挂 AC 编号 |
 | v1.1 | 2026-11-25 | 40915 | 附录 A 标注 40915 为预留冲突码，M-A 无消费点，入班幂等走 `already=true` |
-| v1.1 | 2026-11-25 | 自洽 | 接口总数仍 20；AC 总数 58→81（返工新增 23 条），勘误批次再增 3 条（AC-MA-82～84）→**84**；错误码 10→**11**（新增 40004）；Redis 键 **11** 个（含 B-04 新增 `qq:active_class:{openid}`） |
+| v1.1 | 2026-11-25 | 自洽 | 接口总数仍 20；AC 总数 58→81（返工新增 23 条），勘误批次再增 3 条（AC-MA-82～84）→**84**；B1/B2 验收修正批次新增 AC-MA-85 →**85**；错误码 10→**11**（新增 40004）；Redis 键 **11** 个（含 B-04 新增 `qq:active_class:{openid}`） |
+| v1.1 | 2026-11-26 | B1/B2 验收修正 | 2026-11-26 B1/B2 验收修正批次（换绑掩码、改密免码、0014 降级有损、AC-85）；属勘误级，不改契约要素 |
