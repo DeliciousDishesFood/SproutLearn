@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -29,7 +30,7 @@ from app.services.attempt_view import attempt_time_fields
 from app.services.class_service import require_active_class, require_owned_class
 from app.services.qq_bot import notifier as bot_notifier
 from app.utils.response import page_data
-from app.utils.time import fmt_dt, now_naive
+from app.utils.time import fmt_dt, iso_utc, now_naive
 
 _settings = get_settings()
 DEFAULT_QUESTION_SCORE = 1.0
@@ -50,6 +51,7 @@ def _paper_item(paper: Paper) -> dict[str, Any]:
         "status": paper.status,
         "published_at": fmt_dt(paper.published_at),
         "due_at": fmt_dt(paper.due_at),
+        "due_at_utc": iso_utc(paper.due_at),
         "created_at": fmt_dt(paper.created_at),
     }
 
@@ -91,10 +93,32 @@ def _require_paper_for_teacher(db: Session, paper_id: int, teacher_id: int) -> P
     return paper
 
 
+def _assert_due_at(due_at, *, existing=None, has_attempts: bool = False) -> None:
+    base = now_naive()
+    if due_at is not None:
+        if due_at < base:
+            raise AppException(
+                ErrorCode.DUE_AT_INVALID, "截止时间不能早于当前时间",
+                data={"reason": "past"},
+            )
+        if due_at < base + timedelta(minutes=_settings.due_at_min_buffer_minutes):
+            raise AppException(
+                ErrorCode.DUE_AT_INVALID, "截止时间需晚于当前至少 10 分钟",
+                data={"reason": "too_soon", "prd_reason": "buffer"},
+            )
+    if has_attempts and existing is not None:
+        if due_at is None or due_at < existing:
+            raise AppException(
+                ErrorCode.DUE_AT_INVALID, "已有学生作答，截止时间只能延后",
+                data={"reason": "shrink_forbidden", "prd_reason": "shrink_after_attempts"},
+            )
+
+
 def create_paper(
     db: Session, current: CurrentUser, *, class_id: int, payload: PaperCreateRequest
 ) -> dict[str, Any]:
     require_active_class(db, class_id, current.user_id)
+    _assert_due_at(payload.due_at)
     question_repo = QuestionRepository(db)
     selected: list[Question]
     bank_ids = list(dict.fromkeys(payload.bank_ids or []))
@@ -230,6 +254,10 @@ def update_paper(
     if "kind" in fields and payload.kind is not None:
         paper.kind = payload.kind
     if "due_at" in fields:
+        has_attempts = (
+            db.query(Attempt.id).filter(Attempt.paper_id == paper.id).first() is not None
+        )
+        _assert_due_at(payload.due_at, existing=paper.due_at, has_attempts=has_attempts)
         paper.due_at = payload.due_at
     try:
         db.commit()
@@ -403,6 +431,7 @@ def publish_paper(db: Session, current: CurrentUser, *, paper_id: int) -> dict[s
         raise AppException(ErrorCode.QUESTION_BANK_EMPTY, "试卷没有题目，无法发布")
     if any(question.deleted_at is not None for _pq, question in rows):
         raise AppException(ErrorCode.PAPER_PUBLISHED_FORBIDDEN, "试卷包含已删除题目，无法发布")
+    _assert_due_at(paper.due_at)
     paper.status = "published"
     paper.published_at = now_naive()
     paper.question_count = len(rows)

@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.config import get_settings
+from app.utils.time import now_naive
+
+
+def _validate_due_at(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    base = now_naive()
+    threshold = base + timedelta(minutes=get_settings().due_at_min_buffer_minutes)
+    if value < base:
+        raise ValueError("截止时间不能早于当前时间")
+    if value < threshold:
+        raise ValueError("截止时间需晚于当前至少 10 分钟")
+    return value
+
 
 Mode = Literal["fixed", "random"]
 Difficulty = Literal["easy", "medium", "hard"]
@@ -34,6 +50,11 @@ class PaperCreateRequest(BaseModel):
         if not value:
             raise ValueError("试卷标题不能为空")
         return value
+
+    @field_validator("due_at")
+    @classmethod
+    def _due_at(cls, value: datetime | None) -> datetime | None:
+        return _validate_due_at(value)
 
     @model_validator(mode="after")
     def _check_mode(self) -> "PaperCreateRequest":
@@ -68,6 +89,11 @@ class PaperUpdateRequest(BaseModel):
         if not value:
             raise ValueError("试卷标题不能为空")
         return value
+
+    @field_validator("due_at")
+    @classmethod
+    def _due_at(cls, value: datetime | None) -> datetime | None:
+        return _validate_due_at(value)
 
     @model_validator(mode="after")
     def _at_least_one(self) -> "PaperUpdateRequest":

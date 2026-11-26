@@ -123,6 +123,10 @@ def generate(dialect: str) -> str:
     add("class_invite", ["id", "class_id", "code", "status", "expires_at", "created_by", "created_at", "updated_at"], [[9001, 9001, "DEMO26", 1, None, 9001, now(), now()]])
     add("student", ["id", "class_id", "student_no", "name", "password_hash", "xp_total", "level", "status", "last_login_at", "streak_days", "last_login_date", "created_at", "updated_at"], [[9001 + i, 9001, f"202601{i+1:02d}", name, HASH, 400, 3, 1, days_ago(1), 3, days_ago(1, date_only=True), now(), now()] for i, name in enumerate(STUDENTS)])
 
+    add("class_enrollment", ["id", "student_id", "class_id", "roster_no", "status", "source", "joined_at", "created_at", "updated_at"], [
+        [9201 + i, 9001 + i, 9001, f"202601{i+1:02d}", 1, "migration", now(), now(), now()] for i in range(10)
+    ])
+
     # global configs
     add("xp_config", ["code", "name", "base_xp", "enabled"], [
         ["daily_login", "每日首次登录", 10, 1], ["homework", "完成作业", 20, 1],

@@ -330,3 +330,58 @@ def issue_enroll_token(
         "join_url": join_url,
         "qr_svg": qr_service.render_svg(join_url),
     }
+
+
+def _active_enrollments(db: Session, student_id: int | None) -> list[ClassEnrollment]:
+    if not student_id:
+        return []
+    return (
+        db.query(ClassEnrollment)
+        .filter(ClassEnrollment.student_id == student_id, ClassEnrollment.status == 1)
+        .order_by(ClassEnrollment.id.asc())
+        .all()
+    )
+
+
+def _remember_active_class(openid: str, class_id: int) -> None:
+    try:
+        _redis().setex(
+            cache_keys.qq_active_class_key(openid),
+            get_settings().qq_active_class_ttl_seconds,
+            str(class_id),
+        )
+    except Exception:  # noqa: BLE001 - QQ 班级缓存失败不阻断消息
+        pass
+
+
+def _read_active_class(openid: str) -> int | None:
+    try:
+        raw = _redis().get(cache_keys.qq_active_class_key(openid))
+        return int(raw) if raw else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def resolve_qq_class(
+    db: Session,
+    *,
+    openid: str,
+    student_id: int | None,
+    group_config=None,
+) -> int | None:
+    """群配置优先 → Redis 激活班级 → 唯一 active enrollment 回退。"""
+    if group_config is not None:
+        _remember_active_class(openid, group_config.class_id)
+        return group_config.class_id
+    cached = _read_active_class(openid)
+    if cached and any(e.class_id == cached for e in _active_enrollments(db, student_id)):
+        return cached
+    enrollments = _active_enrollments(db, student_id)
+    if len(enrollments) == 1:
+        _remember_active_class(openid, enrollments[0].class_id)
+        return enrollments[0].class_id
+    return None
+
+
+def set_qq_active_class(db: Session, openid: str, class_id: int) -> None:
+    _remember_active_class(openid, class_id)

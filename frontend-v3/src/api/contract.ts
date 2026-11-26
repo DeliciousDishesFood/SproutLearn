@@ -496,6 +496,7 @@ export interface PaperBrief {
   published_at: string | null
   /** 后端 P0 补丁后下发；补丁前可能缺失，UI 统一按 null 处理。 */
   due_at?: string | null
+  due_at_utc?: string | null
   created_at: string
 }
 
@@ -505,6 +506,7 @@ export interface PaperItem extends PaperBrief {
   shuffle: boolean
   /** 后端当前已下发；新前端必须按 string | null 处理。 */
   due_at: string | null
+  due_at_utc?: string | null
   my_attempt_status?: AttemptStatus | null
 }
 

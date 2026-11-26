@@ -12,11 +12,12 @@ from app.config import get_settings
 from app.exceptions import AppException, ErrorCode
 from app.models.attempt import Attempt
 from app.models.class_ import Class
+from app.models.class_enrollment import ClassEnrollment
 from app.models.class_bot_config import ClassBotConfig
 from app.models.paper import Paper
 from app.models.qq_binding import QqBinding
 from app.models.student import Student
-from app.services import binding_service, bot_service
+from app.services import binding_service, bot_service, enrollment_service
 from app.services import bot_chat_service
 from app.services.qq_bot import notifier
 from app.utils.time import fmt_dt, now_naive
@@ -324,14 +325,14 @@ def _teacher_unbind(db: Session, *, config: ClassBotConfig, openid: str) -> str:
     return "已解绑教师身份，群绑定保留。"
 
 
-def _do_assignments(db: Session, *, binding: QqBinding) -> str:
-    config = _config(db, binding.class_id)
+def _do_assignments(db: Session, *, binding: QqBinding, class_id: int) -> str:
+    config = _config(db, class_id)
     if config is None or not config.allow_query_assignments:
         return "老师未开放作业查询"
     papers = (
         db.query(Paper)
         .filter(
-            Paper.class_id == binding.class_id,
+            Paper.class_id == class_id,
             Paper.status == "published",
             Paper.kind.in_(("homework", "practice")),
         )
@@ -341,7 +342,7 @@ def _do_assignments(db: Session, *, binding: QqBinding) -> str:
     attempts = {
         attempt.paper_id: attempt.status
         for attempt in db.query(Attempt)
-        .filter(Attempt.class_id == binding.class_id, Attempt.student_id == binding.student_id)
+        .filter(Attempt.class_id == class_id, Attempt.student_id == binding.student_id)
         .all()
     }
     pending = [p for p in papers if attempts.get(p.id) not in ("submitted", "graded")]
@@ -355,15 +356,15 @@ def _do_assignments(db: Session, *, binding: QqBinding) -> str:
     return "\n".join(lines)
 
 
-def _do_scores(db: Session, *, binding: QqBinding) -> str:
-    config = _config(db, binding.class_id)
+def _do_scores(db: Session, *, binding: QqBinding, class_id: int) -> str:
+    config = _config(db, class_id)
     if config is None or not config.allow_query_scores:
         return "老师未开放成绩查询"
     rows = (
         db.query(Attempt, Paper)
         .join(Paper, Paper.id == Attempt.paper_id)
         .filter(
-            Attempt.class_id == binding.class_id,
+            Attempt.class_id == class_id,
             Attempt.student_id == binding.student_id,
             Attempt.status.in_(("graded", "submitted")),
         )
@@ -400,7 +401,12 @@ def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
                 group_openid=group_openid,
                 user_openid=openid,
             )
-    class_id = config.class_id if config else (binding.class_id if binding else None)
+    class_id = enrollment_service.resolve_qq_class(
+        db,
+        openid=openid,
+        student_id=binding.student_id if binding else None,
+        group_config=config,
+    )
     klass = db.get(Class, class_id) if class_id else None
     if klass is not None and klass.status != 1 and command != "帮助":
         return _reply(
@@ -450,6 +456,42 @@ def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
             return _reply(
                 "仅老师可用该命令。", group_openid=group_openid, user_openid=openid
             )
+
+    if command == "切换班级":
+        if binding is None:
+            return _reply(
+                "请先绑定：发送 绑定 <8位绑定码>。",
+                group_openid=group_openid,
+                user_openid=openid,
+            )
+        target = (
+            db.query(Class)
+            .filter(Class.class_code == arg.strip().upper())
+            .one_or_none()
+        )
+        if target is None or target.status != 1:
+            return _reply(
+                "班级不存在或已归档。", group_openid=group_openid, user_openid=openid
+            )
+        enrolled = (
+            db.query(ClassEnrollment)
+            .filter(
+                ClassEnrollment.student_id == binding.student_id,
+                ClassEnrollment.class_id == target.id,
+                ClassEnrollment.status == 1,
+            )
+            .first()
+        )
+        if enrolled is None:
+            return _reply(
+                "你尚未加入该班级。", group_openid=group_openid, user_openid=openid
+            )
+        enrollment_service.set_qq_active_class(db, openid, target.id)
+        return _reply(
+            f"已切换到《{target.class_name}》，7 天内私聊默认使用该班。",
+            group_openid=group_openid,
+            user_openid=openid,
+        )
     if command == "绑定":
         if not arg.isdigit() or len(arg) != 8 or arg.startswith("0"):
             return _reply(
@@ -475,13 +517,19 @@ def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
                 group_openid=group_openid,
                 user_openid=openid,
             )
-        cfg = _config(db, binding.class_id)
+        if class_id is None:
+            return _reply(
+                "你还没有激活班级，请先在网页加入班级，或发送：切换班级 <班级编号>。",
+                group_openid=group_openid,
+                user_openid=openid,
+            )
+        cfg = _config(db, class_id) if class_id else None
         if cfg is not None and not cfg.binding_enabled:
             return _reply(
                 "老师未开放机器人绑定。", group_openid=group_openid, user_openid=openid
             )
         return _reply(
-            _do_assignments(db, binding=binding),
+            _do_assignments(db, binding=binding, class_id=class_id),
             group_openid=group_openid,
             user_openid=openid,
         )
@@ -493,17 +541,21 @@ def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
                 group_openid=group_openid,
                 user_openid=openid,
             )
+        if class_id is None:
+            return _reply(
+                "你还没有激活班级，请先在网页加入班级，或发送：切换班级 <班级编号>。",
+                group_openid=group_openid,
+                user_openid=openid,
+            )
         return _reply(
-            _do_scores(db, binding=binding),
+            _do_scores(db, binding=binding, class_id=class_id),
             group_openid=group_openid,
             user_openid=openid,
         )
 
     chat_config = config
-    if chat_config is None:
-        binding = _binding(db, openid)
-        if binding is not None:
-            chat_config = _config(db, binding.class_id)
+    if chat_config is None and class_id is not None:
+        chat_config = _config(db, class_id)
     if chat_config is not None and chat_config.bot_chat_enabled:
         text = bot_chat_service.answer(
             db,
@@ -514,6 +566,12 @@ def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
         )
         return _reply(text, group_openid=group_openid, user_openid=openid)
 
+    if binding is not None and class_id is None:
+        return _reply(
+            "你有多个班级或尚未加入班级，请发送：切换班级 <班级编号>。",
+            group_openid=group_openid,
+            user_openid=openid,
+        )
     return _reply(
         "未识别命令。发送“帮助”查看可用命令。",
         group_openid=group_openid,
