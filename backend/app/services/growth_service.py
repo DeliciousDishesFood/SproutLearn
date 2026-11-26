@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.answer_record import AnswerRecord
 from app.models.attempt import Attempt
 from app.models.class_xp_switch import ClassXpSwitch
+from app.models.class_enrollment import ClassEnrollment
 from app.models.difficulty_factor import DifficultyFactor
 from app.models.level_def import LevelDef
 from app.models.login_streak_rule import LoginStreakRule
@@ -192,7 +193,20 @@ def apply_login(db: Session, student_id: int) -> int:
 
     daily = _daily(db, student_id, lock=True)
     awarded = 0
-    if _enabled(db, student.class_id, "daily_login") and not daily.login_awarded:
+    active_class_id = (
+        db.query(ClassEnrollment.class_id)
+        .filter(
+            ClassEnrollment.student_id == student.id,
+            ClassEnrollment.status == 1,
+        )
+        .order_by(ClassEnrollment.id.asc())
+        .scalar()
+    )
+    if (
+        active_class_id
+        and _enabled(db, active_class_id, "daily_login")
+        and not daily.login_awarded
+    ):
         awarded = _login_xp(db, streak)
         if awarded > 0:
             daily.login_xp = int(daily.login_xp or 0) + awarded
@@ -345,7 +359,12 @@ def _activity_rows(
     xp_query = (
         db.query(StudentDailyXp.stat_date, func.sum(StudentDailyXp.total_xp))
         .join(Student, Student.id == StudentDailyXp.student_id)
-        .filter(Student.class_id == class_id, StudentDailyXp.stat_date >= start)
+        .join(ClassEnrollment, ClassEnrollment.student_id == Student.id)
+        .filter(
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.status == 1,
+            StudentDailyXp.stat_date >= start,
+        )
     )
     if student_id is not None:
         xp_query = xp_query.filter(StudentDailyXp.student_id == student_id)

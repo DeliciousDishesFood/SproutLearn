@@ -61,6 +61,7 @@ def test_invite_enroll_idempotent_activate_and_roster_conflict(client, teacher_t
     classes = client.get("/api/v1/me/classes", headers=auth(token)).json()["data"]["list"]
     assert classes[0]["is_active"] is True
     assert classes[0]["enrollment_id"] == data["enrollment"]["id"]
+    assert classes[0]["teacher_name"] == "张老师"
 
     other_id, other_token = _new_student(client)
     with client.testing_session() as db:

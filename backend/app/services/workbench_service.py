@@ -13,6 +13,7 @@ from app.models.answer_record import AnswerRecord
 from app.models.attempt import Attempt
 from app.models.paper import Paper
 from app.models.student import Student
+from app.models.class_enrollment import ClassEnrollment
 from app.models.student_daily_xp import StudentDailyXp
 from app.models.xp_limit_config import XpLimitConfig
 from app.services import growth_service
@@ -119,7 +120,7 @@ def student_workbench(db: Session, current: CurrentUser) -> dict[str, Any]:
         "student": {
             "id": student.id,
             "name": student.name,
-            "class_id": student.class_id,
+            "class_id": class_id,
             "xp_total": int(student.xp_total or 0),
             "streak_days": int(student.streak_days or 0),
         },
@@ -169,15 +170,19 @@ def teacher_workbench(
         .scalar()
         or 0
     )
-    active_students = (
-        db.query(func.count(func.distinct(Attempt.student_id)))
-        .join(AnswerRecord, AnswerRecord.attempt_id == Attempt.id)
+    enrolled_ids = (
+        db.query(Student.id)
+        .join(ClassEnrollment, ClassEnrollment.student_id == Student.id)
         .filter(
-            Attempt.class_id == class_id,
-            AnswerRecord.updated_at >= today_start,
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.status == 1,
+            Student.status == 1,
         )
-        .scalar()
-        or 0
+        .distinct()
+        .subquery()
+    )
+    active_students = (
+        db.query(func.count()).select_from(enrolled_ids).scalar() or 0
     )
     average_score = (
         db.query(func.avg(Attempt.total_score))
@@ -205,7 +210,13 @@ def teacher_workbench(
     )
     top_students = (
         db.query(Student)
-        .filter(Student.class_id == class_id)
+        .join(ClassEnrollment, ClassEnrollment.student_id == Student.id)
+        .filter(
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.status == 1,
+            Student.status == 1,
+        )
+        .distinct()
         .order_by(Student.xp_total.desc(), Student.id.asc())
         .limit(5)
         .all()

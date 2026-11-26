@@ -1031,6 +1031,7 @@ export interface MyClassItem {
   class_code: string | null
   class_name: string | null
   course_name: string | null
+  teacher_name: string
   roster_no: string | null
   status: number
   is_active: boolean

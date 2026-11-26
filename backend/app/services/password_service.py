@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.deps import CurrentUser
 from app.exceptions import AppException, ErrorCode
 from app.models.student import Student
+from app.models.class_enrollment import ClassEnrollment
 from app.models.teacher import Teacher
 from app.redis_client import get_redis_client
 from app.schemas.auth import PasswordChangeRequest
@@ -138,7 +139,18 @@ def reset_student_password(
 ) -> dict:
     require_active_class(db, class_id, current.user_id)
     student = db.get(Student, student_id)
-    if student is None or student.class_id != class_id:
+    enrolled = (
+        db.query(ClassEnrollment.id)
+        .filter(
+            ClassEnrollment.student_id == student_id,
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.status == 1,
+        )
+        .first()
+        if student is not None
+        else None
+    )
+    if student is None or enrolled is None:
         # 跨班/不存在统一 40302，不泄露目标存在性；失败也留最小记录
         write_audit(
             db,

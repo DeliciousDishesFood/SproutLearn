@@ -211,6 +211,9 @@ def list_my_classes(
                 "class_code": klass.class_code if klass else None,
                 "class_name": klass.class_name if klass else None,
                 "course_name": klass.course_name if klass else None,
+                "teacher_name": (
+                    klass.teacher.name if klass is not None and klass.teacher else ""
+                ),
                 "roster_no": enrollment.roster_no,
                 "status": enrollment.status,
                 "is_active": enrollment.class_id == current.class_id,

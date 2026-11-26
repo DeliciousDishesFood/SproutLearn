@@ -93,7 +93,9 @@ def _require_paper_for_teacher(db: Session, paper_id: int, teacher_id: int) -> P
     return paper
 
 
-def _assert_due_at(due_at, *, existing=None, has_attempts: bool = False) -> None:
+def _assert_due_at(due_at, *, existing=None, has_attempts: bool = False):
+    if due_at is not None and due_at.tzinfo is not None:
+        due_at = due_at.astimezone(_settings.timezone).replace(tzinfo=None)
     base = now_naive()
     if due_at is not None:
         if due_at < base:
@@ -112,13 +114,14 @@ def _assert_due_at(due_at, *, existing=None, has_attempts: bool = False) -> None
                 ErrorCode.DUE_AT_INVALID, "已有学生作答，截止时间只能延后",
                 data={"reason": "shrink_after_attempts"},
             )
+    return due_at
 
 
 def create_paper(
     db: Session, current: CurrentUser, *, class_id: int, payload: PaperCreateRequest
 ) -> dict[str, Any]:
     require_active_class(db, class_id, current.user_id)
-    _assert_due_at(payload.due_at)
+    due_at = _assert_due_at(payload.due_at)
     question_repo = QuestionRepository(db)
     selected: list[Question]
     bank_ids = list(dict.fromkeys(payload.bank_ids or []))
@@ -180,7 +183,7 @@ def create_paper(
         total_score=total_score,
         status="draft",
         created_by=current.user_id,
-        due_at=payload.due_at,
+        due_at=due_at,
     )
     db.add(paper)
     try:
@@ -257,8 +260,10 @@ def update_paper(
         has_attempts = (
             db.query(Attempt.id).filter(Attempt.paper_id == paper.id).first() is not None
         )
-        _assert_due_at(payload.due_at, existing=paper.due_at, has_attempts=has_attempts)
-        paper.due_at = payload.due_at
+        due_at = _assert_due_at(
+            payload.due_at, existing=paper.due_at, has_attempts=has_attempts
+        )
+        paper.due_at = due_at
     try:
         db.commit()
     except Exception:

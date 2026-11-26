@@ -160,8 +160,8 @@ def test_student_disable_restore_and_qq_notification(client, teacher, teacher_to
     assert blocked.json()["code"] == 40916
     with client.testing_session() as db:
         assert notification_service.add_for_class(
-            db, class_id=klass["id"], type="test", title="班级关系停用", body="账号仍可接收站内通知"
-        ) == 1
+            db, class_id=klass["id"], type="test", title="班级关系停用", body="停用后不应再发给该生"
+        ) == 0
 
     # 同一状态幂等，不再递增版本
     with client.testing_session() as db:

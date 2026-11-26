@@ -12,6 +12,7 @@ from app.exceptions import AppException, ErrorCode
 from app.models.class_ import Class
 from app.models.notification import Notification
 from app.models.student import Student
+from app.models.class_enrollment import ClassEnrollment
 from app.services.class_service import require_active_class
 from app.utils.response import page_data
 from app.utils.time import fmt_dt, now_naive
@@ -60,7 +61,13 @@ def add_for_class(
         return 0
     students = (
         db.query(Student)
-        .filter(Student.class_id == class_id, Student.status == 1)
+        .join(ClassEnrollment, ClassEnrollment.student_id == Student.id)
+        .filter(
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.status == 1,
+            Student.status == 1,
+        )
+        .distinct()
         .all()
     )
     for student in students:

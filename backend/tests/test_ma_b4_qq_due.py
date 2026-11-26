@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import text
@@ -357,3 +357,67 @@ def test_class_create_uses_independent_rate_bucket(client, teacher_token):
     }
     assert after == before
 
+
+
+def test_due_at_accepts_z_offset_and_naive(client, teacher_token, klass):
+    from app.models.paper import Paper
+
+    ids = _import(client, teacher_token, klass["id"], _questions())
+    target = datetime.now(timezone.utc) + timedelta(hours=2)
+    values = [
+        target.isoformat().replace("+00:00", "Z"),
+        target.astimezone().isoformat(),
+        target.astimezone().replace(tzinfo=None).isoformat(),
+    ]
+    for index, value in enumerate(values):
+        title = f"B4 due format {index}"
+        response = client.post(
+            f"/api/v1/classes/{klass['id']}/papers",
+            headers=auth(teacher_token),
+            json={"title": title, "mode": "fixed", "question_ids": ids, "due_at": value},
+        )
+        assert response.status_code == 200, (value, response.text)
+        assert response.json()["data"]["due_at_utc"].endswith("Z")
+        with client.testing_session() as db:
+            paper = db.query(Paper).filter(Paper.title == title).one()
+            assert abs((paper.due_at - target.astimezone().replace(tzinfo=None)).total_seconds()) <= 1
+
+
+def test_publish_paper_notifies_enrollment_students(client, teacher_token, klass):
+    from app.models.notification import Notification
+    from tests.conftest import join_student
+    from tests.test_m34 import _import, _paper, _questions
+
+    s1 = join_student(client, klass["invite_code"], "ENR001", "入班甲")
+    s2 = join_student(client, klass["invite_code"], "ENR002", "入班乙")
+    ids = _import(client, teacher_token, klass["id"], _questions())
+    created = _paper(client, teacher_token, klass["id"], ids)
+    published = client.post(
+        f"/api/v1/papers/{created['id']}/publish", headers=auth(teacher_token)
+    )
+    assert published.status_code == 200, published.text
+    with client.testing_session() as db:
+        for item in (s1, s2):
+            count = db.query(Notification).filter(
+                Notification.recipient_role == "student",
+                Notification.recipient_id == item["user"]["id"],
+                Notification.type == "paper_published",
+            ).count()
+            assert count == 1
+    wb = client.get(
+        f"/api/v1/classes/{klass['id']}/workbench", headers=auth(teacher_token)
+    )
+    assert wb.status_code == 200
+    assert wb.json()["data"]["active_students"] == 2
+
+
+def test_seed_demo_refuses_production(monkeypatch):
+    from types import SimpleNamespace
+    import scripts.seed_demo_data as seed
+
+    monkeypatch.setattr(seed, "get_settings", lambda: SimpleNamespace(app_env="production"))
+    try:
+        seed.main()
+        raise AssertionError("production seed accepted")
+    except SystemExit as exc:
+        assert "production" in str(exc)

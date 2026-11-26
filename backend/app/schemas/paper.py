@@ -12,7 +12,16 @@ from app.config import get_settings
 from app.utils.time import now_naive
 
 
+def _normalize_due_at(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(get_settings().timezone).replace(tzinfo=None)
+    return value
+
+
 def _validate_due_at(value: datetime | None) -> datetime | None:
+    value = _normalize_due_at(value)
     if value is None:
         return None
     base = now_naive()
