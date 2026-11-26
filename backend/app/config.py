@@ -107,6 +107,30 @@ class Settings(BaseSettings):
     qq_bot_llm_timeout_seconds: int = 6
     qq_bot_llm_max_tokens: int = 700
 
+    # ---------- M-A 账号体系（B1） ----------
+    captcha_ttl_seconds: int = 300
+    captcha_max_attempts: int = 3
+    email_code_ttl_seconds: int = 600
+    email_code_length: int = 6
+    email_code_cooldown_seconds: int = 60
+    email_code_hourly_quota: int = 5
+    email_code_max_attempts: int = 5
+    enroll_qr_ttl_seconds: int = 600
+    rate_limit_captcha: str = "30/60"
+    rate_limit_email_code: str = "20/3600"
+    rate_limit_enroll: str = "10/3600"
+    qq_active_class_ttl_seconds: int = 604800
+    due_at_min_buffer_minutes: int = 10
+    public_web_base_url: str = ""
+
+    # 仅从本地 .env 读取；禁止写入仓库/文档/日志
+    email_smtp_user: str = ""
+    email_smtp_password: str = ""
+    email_smtp_host: str = "smtp.qq.com"
+    email_smtp_port: int = 465
+    email_smtp_from_name: str = "青芽 SproutLearn"
+    email_send_timeout_seconds: int = 10
+
     # ---------- 模型路由（M2A） ----------
     llm_chain: str = "amd,zhipu,deepseek"
     llm_timeout_seconds: int = 15

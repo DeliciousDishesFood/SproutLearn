@@ -11,7 +11,7 @@ from app.middleware import rate_limit
 from app.middleware.rate_limit import client_ip
 from app.schemas.auth import StudentJoinRequest
 from app.schemas.class_ import ClassCreateRequest, StudentStatusRequest
-from app.services import class_service, password_service
+from app.services import class_service, enrollment_service, password_service
 from app.utils import cache_keys
 from app.utils.response import success
 
@@ -56,6 +56,28 @@ def join_class(payload: StudentJoinRequest, request: Request, db: Session = Depe
     """API-11 学生加入班级：邀请码 + 学号 + 密码，成功即登录。"""
     rate_limit.enforce(cache_keys.rate_join_key(client_ip(request)), _settings.rate_limit_join)
     return success(class_service.join_class(db, payload))
+
+
+@router.get("/{class_id}/enroll-token")
+def enroll_token(
+    class_id: int,
+    request: Request,
+    current: CurrentUser = Depends(require_teacher),
+    db: Session = Depends(get_db),
+):
+    key = cache_keys.rate_enroll_token_teacher_key(current.user_id)
+    if not rate_limit.hit(key, "30/60"):
+        from app.exceptions import AppException, ErrorCode
+
+        raise AppException(ErrorCode.RATE_LIMITED, "二维码签发过于频繁，请稍后再试")
+    return success(
+        enrollment_service.issue_enroll_token(
+            db,
+            current,
+            class_id=class_id,
+            base_url=str(request.base_url),
+        )
+    )
 
 
 @router.get("/{class_id}")
@@ -127,6 +149,25 @@ def reset_student_password(
 ):
     return success(
         password_service.reset_student_password(
+            db,
+            current,
+            class_id=class_id,
+            student_id=student_id,
+            request_id=getattr(request.state, "request_id", None),
+        )
+    )
+
+
+@router.delete("/{class_id}/students/{student_id}")
+def remove_student(
+    class_id: int,
+    student_id: int,
+    request: Request,
+    current: CurrentUser = Depends(require_teacher),
+    db: Session = Depends(get_db),
+):
+    return success(
+        enrollment_service.remove_from_class(
             db,
             current,
             class_id=class_id,

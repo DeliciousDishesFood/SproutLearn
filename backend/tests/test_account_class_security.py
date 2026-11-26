@@ -37,12 +37,16 @@ def _login_student(client, klass, student_no, password):
 def test_password_change_rules_and_old_token_invalid(client, teacher_token, student, klass):
     token = student["token"]
     wrong = _change(client, token, "Wrong1234", NEW_PASSWORD)
-    assert wrong.status_code == 400 and wrong.json()["code"] == 40001
+    assert wrong.status_code == 401 and wrong.json()["code"] == 40103
     same = _change(client, token, PASSWORD, PASSWORD)
     assert same.status_code == 400 and same.json()["code"] == 40001
     weak = _change(client, token, PASSWORD, "short")
     assert weak.status_code in (400, 422) and weak.json()["code"] == 40001
 
+    with client.testing_session() as db:
+        row = db.get(Student, student["user"]["id"])
+        row.email_verified = 0
+        db.commit()
     ok = _change(client, token, PASSWORD, NEW_PASSWORD)
     assert ok.status_code == 200, ok.text
     old = client.get("/api/v1/auth/me", headers=auth(token))
@@ -55,7 +59,13 @@ def test_password_change_rules_and_old_token_invalid(client, teacher_token, stud
     new_token = new_login.json()["data"]["token"]
     assert client.get("/api/v1/auth/me", headers=auth(new_token)).status_code == 200
 
-    # 教师改密同样递增版本
+    # 教师改密同样递增版本（未绑定邮箱账号不要求邮箱码）
+    with client.testing_session() as db:
+        from app.models.teacher import Teacher
+
+        teacher_row = db.query(Teacher).first()
+        teacher_row.email_verified = 0
+        db.commit()
     teacher_new = _change(client, teacher_token, PASSWORD, "Teacher123")
     assert teacher_new.status_code == 200, teacher_new.text
     assert client.get("/api/v1/auth/me", headers=auth(teacher_token)).status_code == 401
@@ -65,7 +75,7 @@ def test_password_change_failure_limit(client, student):
     token = student["token"]
     for _ in range(5):
         response = _change(client, token, "Wrong1234", NEW_PASSWORD)
-        assert response.status_code == 400
+        assert response.status_code == 401
     limited = _change(client, token, "Wrong1234", NEW_PASSWORD)
     assert limited.status_code == 429
     assert limited.json()["code"] == 42901
@@ -97,7 +107,11 @@ def test_teacher_reset_temp_password_and_cross_class(client, teacher_token, klas
     blocked = client.get("/api/v1/me/workbench", headers=auth(temp_token))
     assert blocked.status_code == 403 and blocked.json()["code"] == 40303
 
-    # 临时密码改密后恢复
+    # 临时密码改密后恢复（未验证邮箱时允许无邮箱码先改密）
+    with client.testing_session() as db:
+        row = db.get(Student, sid)
+        row.email_verified = 0
+        db.commit()
     changed = _change(client, temp_token, temp, NEW_PASSWORD)
     assert changed.status_code == 200, changed.text
     assert client.get("/api/v1/auth/me", headers=auth(temp_token)).status_code == 401
@@ -138,12 +152,16 @@ def test_student_disable_restore_and_qq_notification(client, teacher, teacher_to
         json={"status": 0},
     )
     assert disabled.status_code == 200 and disabled.json()["data"]["status"] == 0
-    assert client.get("/api/v1/auth/me", headers=auth(token)).json()["code"] == 40304
-    assert _login_student(client, klass, "20260101", PASSWORD).json()["code"] == 40304
+    me = client.get("/api/v1/auth/me", headers=auth(token))
+    assert me.status_code == 200
+    assert me.json()["data"]["id"] == sid
+    blocked = client.get("/api/v1/notifications", headers=auth(token))
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == 40916
     with client.testing_session() as db:
         assert notification_service.add_for_class(
-            db, class_id=klass["id"], type="test", title="停用", body="不应发给停用学生"
-        ) == 0
+            db, class_id=klass["id"], type="test", title="班级关系停用", body="账号仍可接收站内通知"
+        ) == 1
 
     # 同一状态幂等，不再递增版本
     with client.testing_session() as db:
@@ -162,14 +180,7 @@ def test_student_disable_restore_and_qq_notification(client, teacher, teacher_to
     assert again.status_code == 200 and again.json()["data"]["changed"] is False
     with client.testing_session() as db:
         assert db.get(Student, sid).auth_version == version
-        reply = handler.handle_event(
-            db,
-            {
-                "t": "C2C_MESSAGE_CREATE",
-                "d": {"content": "作业", "author": {"user_openid": "v14-student"}},
-            },
-        )
-    assert reply and "停用" in reply["content"]
+        assert db.get(Student, sid).status == 1
 
     restored = client.put(
         f"/api/v1/classes/{klass['id']}/students/{sid}/status",
@@ -178,7 +189,7 @@ def test_student_disable_restore_and_qq_notification(client, teacher, teacher_to
     )
     assert restored.status_code == 200
     assert _login_student(client, klass, "20260101", PASSWORD).status_code == 200
-    assert client.get("/api/v1/auth/me", headers=auth(token)).status_code == 401
+    assert client.get("/api/v1/notifications", headers=auth(token)).status_code == 200
 
 
 def test_class_archive_restore_and_active_limit(client, teacher_token, klass, student):
@@ -199,7 +210,9 @@ def test_class_archive_restore_and_active_limit(client, teacher_token, klass, st
     assert any(item["id"] == klass["id"] for item in archived_list.json()["data"]["list"])
 
     assert _login_student(client, klass, "20260101", PASSWORD).json()["code"] == 40305
-    assert client.get("/api/v1/auth/me", headers=auth(student["token"])).status_code == 401
+    archived_token = client.get("/api/v1/notifications", headers=auth(student["token"]))
+    assert archived_token.status_code == 403
+    assert archived_token.json()["code"] == 40305
     with client.testing_session() as db:
         qq_reply = handler.handle_event(
             db,

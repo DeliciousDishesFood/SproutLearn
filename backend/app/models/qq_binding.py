@@ -28,7 +28,7 @@ class QqBinding(Base, TimestampMixin):
 
     id = Column(pk_bigint(), primary_key=True, autoincrement=True)
     class_id = Column(
-        bigint_unsigned(), ForeignKey("class.id", ondelete="CASCADE"), nullable=False
+        bigint_unsigned(), ForeignKey("class.id", ondelete="CASCADE"), nullable=True
     )
     student_id = Column(
         bigint_unsigned(), ForeignKey("student.id", ondelete="CASCADE"), nullable=False

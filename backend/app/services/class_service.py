@@ -12,8 +12,10 @@ from app.config import get_settings
 from app.deps import CurrentUser
 from app.exceptions import AppException, ErrorCode
 from app.models.class_ import Class
+from app.models.class_enrollment import ClassEnrollment
 from app.models.class_invite import ClassInvite
 from app.models.student import Student
+from app.models.qq_binding import QqBinding
 from app.repositories.class_invite_repo import ClassInviteRepository
 from app.repositories.class_repo import ClassRepository
 from app.repositories.knowledge_doc_repo import KnowledgeDocRepository
@@ -243,6 +245,21 @@ def join_class(db: Session, payload: StudentJoinRequest) -> dict:
         db.rollback()
         raise
     db.refresh(student)
+    db.add(
+        ClassEnrollment(
+            student_id=student.id,
+            class_id=klass.id,
+            roster_no=student.student_no,
+            status=1,
+            source="invite_code",
+            joined_at=now_naive(),
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise AppException(ErrorCode.STUDENT_NO_EXISTS, "该班学号已存在")
     token = issue_token(user_id=student.id, role="student", class_id=klass.id)
     return {
         "token": token,
@@ -273,25 +290,49 @@ def list_students(
     page_size: int,
 ) -> dict:
     require_owned_class(db, class_id, current.user_id)
-    repo = StudentRepository(db)
-    total = repo.count_by_class(class_id, keyword=keyword)
-    rows = repo.list_by_class(
-        class_id, keyword=keyword, offset=(page - 1) * page_size, limit=page_size
+    query = (
+        db.query(ClassEnrollment, Student, QqBinding.id)
+        .join(Student, Student.id == ClassEnrollment.student_id)
+        .outerjoin(
+            QqBinding,
+            (QqBinding.student_id == Student.id) & (QqBinding.status == 1),
+        )
+        .filter(ClassEnrollment.class_id == class_id, ClassEnrollment.status == 1)
+    )
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        query = query.filter(
+            (Student.name.like(pattern))
+            | (ClassEnrollment.roster_no.like(pattern))
+            | (Student.student_no.like(pattern))
+        )
+    total = query.count()
+    rows = (
+        query.order_by(
+            ClassEnrollment.roster_no.is_(None),
+            ClassEnrollment.roster_no.asc(),
+            Student.id.asc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
     )
     items = [
         {
             "id": student.id,
-            "student_no": student.student_no,
+            "enrollment_id": enrollment.id,
+            "student_no": enrollment.roster_no,
             "name": student.name,
             "level": student.level,
             "xp_total": student.xp_total,
-            "status": student.status,
+            "status": enrollment.status,
             "must_change_password": bool(student.must_change_password),
             "qq_bound": binding_id is not None,
             "created_at": fmt_dt(student.created_at),
+            "joined_at": fmt_dt(enrollment.joined_at),
             "last_login_at": fmt_dt(student.last_login_at),
         }
-        for student, binding_id in rows
+        for enrollment, student, binding_id in rows
     ]
     return page_data(items, total, page, page_size)
 
@@ -307,10 +348,6 @@ def archive_class(
     klass = require_owned_class(db, class_id, current.user_id)
     if klass.status != 0:
         klass.status = 0
-        # 归档撤销该班学生所有旧会话；恢复后旧 token 也不复活
-        db.query(Student).filter(Student.class_id == class_id).update(
-            {Student.auth_version: Student.auth_version + 1}, synchronize_session=False
-        )
         write_audit(
             db,
             actor_role="teacher",
@@ -362,30 +399,73 @@ def set_student_status(
     status: int,
     request_id: str | None = None,
 ) -> dict:
-    """停用/恢复学生；同状态不递增 auth_version。"""
+    """M-A：改班级关系状态，不改账号级 student.status、不递增 auth_version。"""
     require_active_class(db, class_id, current.user_id)
-    student = db.get(Student, student_id)
-    if student is None or student.class_id != class_id:
-        raise AppException(ErrorCode.CLASS_FORBIDDEN, "无权操作该学生")
-    changed = student.status != status
+    enrollment = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.student_id == student_id,
+        )
+        .one_or_none()
+    )
+    if enrollment is None:
+        raise AppException(ErrorCode.NOT_FOUND, "该学生不在本班")
+    changed = enrollment.status != status
     if changed:
-        student.status = status
-        if status == 0:
-            student.auth_version = int(student.auth_version or 1) + 1
+        enrollment.status = status
+        enrollment.left_at = now_naive() if status == 0 else None
         write_audit(
             db,
             actor_role="teacher",
             actor_id=current.user_id,
             target_role="student",
-            target_id=student.id,
+            target_id=student_id,
             class_id=class_id,
-            action="student_disable" if status == 0 else "student_enable",
+            action="enrollment_disable" if status == 0 else "enrollment_enable",
             result="success",
             request_id=request_id,
         )
         db.commit()
-        db.refresh(student)
-    return {"student_id": student.id, "status": student.status, "changed": changed}
+        db.refresh(enrollment)
+    return {"student_id": student_id, "status": enrollment.status, "changed": changed}
+
+
+def remove_student(
+    db: Session,
+    current: CurrentUser,
+    *,
+    class_id: int,
+    student_id: int,
+    request_id: str | None = None,
+) -> dict:
+    require_active_class(db, class_id, current.user_id)
+    enrollment = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.class_id == class_id,
+            ClassEnrollment.student_id == student_id,
+        )
+        .one_or_none()
+    )
+    if enrollment is None:
+        raise AppException(ErrorCode.NOT_FOUND, "该学生不在本班")
+    if enrollment.status != 0:
+        enrollment.status = 0
+        enrollment.left_at = now_naive()
+        write_audit(
+            db,
+            actor_role="teacher",
+            actor_id=current.user_id,
+            target_role="student",
+            target_id=student_id,
+            class_id=class_id,
+            action="enrollment_remove",
+            result="success",
+            request_id=request_id,
+        )
+        db.commit()
+    return {"removed": True}
 
 
 # 供其他 service 复用的校验函数（避免路由层重复写规则）

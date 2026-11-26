@@ -23,6 +23,17 @@ AI_IMPORT_MINUTE = "rate:ai_import:minute:{teacher_id}:{minute}"
 PASSWORD_CHANGE_FAIL = "password:change:fail:{role}:{user_id}"
 PASSWORD_RESET_STUDENT = "password:reset:student:{student_id}:{hour}"
 PASSWORD_RESET_TEACHER = "password:reset:teacher:{teacher_id}:{day}"
+CAPTCHA = "captcha:{captcha_id}"
+EMAIL_CODE = "email:code:{purpose}:{email_hash}"
+EMAIL_COOLDOWN = "email:cooldown:{purpose}:{email_hash}"
+EMAIL_QUOTA = "email:quota:{email_hash}"
+ENROLL_QR = "enroll:qr:{token_hash}"
+QQ_ACTIVE_CLASS = "qq:active_class:{openid}"
+RATE_CAPTCHA_IP = "rate:captcha:ip:{ip}"
+RATE_EMAIL_CODE_IP = "rate:emailcode:ip:{ip}"
+RATE_ENROLL_STUDENT = "rate:enroll:{student_id}"
+RATE_ACTIVATE_STUDENT = "rate:activate:{student_id}"
+RATE_ENROLL_TOKEN_TEACHER = "rate:enroll_token:{teacher_id}"
 
 
 def session_key(jti: str) -> str:
@@ -116,3 +127,47 @@ def password_reset_student_key(student_id: int, hour: str) -> str:
 
 def password_reset_teacher_key(teacher_id: int, day: str) -> str:
     return PASSWORD_RESET_TEACHER.format(teacher_id=teacher_id, day=day)
+
+
+def captcha_key(captcha_id: str) -> str:
+    return CAPTCHA.format(captcha_id=captcha_id)
+
+
+def email_code_key(purpose: str, email_hash: str) -> str:
+    return EMAIL_CODE.format(purpose=purpose, email_hash=email_hash)
+
+
+def email_cooldown_key(purpose: str, email_hash: str) -> str:
+    return EMAIL_COOLDOWN.format(purpose=purpose, email_hash=email_hash)
+
+
+def email_quota_key(email_hash: str) -> str:
+    return EMAIL_QUOTA.format(email_hash=email_hash)
+
+
+def enroll_qr_key(token_hash: str) -> str:
+    return ENROLL_QR.format(token_hash=token_hash)
+
+
+def qq_active_class_key(openid: str) -> str:
+    return QQ_ACTIVE_CLASS.format(openid=openid)
+
+
+def rate_captcha_ip_key(ip: str) -> str:
+    return RATE_CAPTCHA_IP.format(ip=ip)
+
+
+def rate_email_code_ip_key(ip: str) -> str:
+    return RATE_EMAIL_CODE_IP.format(ip=ip)
+
+
+def rate_enroll_student_key(student_id: int) -> str:
+    return RATE_ENROLL_STUDENT.format(student_id=student_id)
+
+
+def rate_activate_student_key(student_id: int) -> str:
+    return RATE_ACTIVATE_STUDENT.format(student_id=student_id)
+
+
+def rate_enroll_token_teacher_key(teacher_id: int) -> str:
+    return RATE_ENROLL_TOKEN_TEACHER.format(teacher_id=teacher_id)

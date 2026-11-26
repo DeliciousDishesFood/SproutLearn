@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.exceptions import ErrorCode, AppException
 from app.models.class_ import Class
+from app.models.class_enrollment import ClassEnrollment
 from app.models.student import Student
 from app.models.teacher import Teacher
 from app.redis_client import get_redis_client
@@ -31,7 +32,41 @@ ALLOWED_WHEN_PASSWORD_CHANGE = {
     "/api/v1/auth/me",
     "/api/v1/auth/password/change",
     "/api/v1/auth/logout",
+    "/api/v1/auth/email/bind",
 }
+ALLOWED_WHEN_EMAIL_BIND = {
+    "/api/v1/auth/me",
+    "/api/v1/auth/email/bind",
+    "/api/v1/auth/password/change",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/captcha",
+    "/api/v1/auth/email-code",
+}
+G3_ESCAPE_EXACT = {
+    "/api/v1/auth/me",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/email/bind",
+    "/api/v1/auth/email/rebind",
+    "/api/v1/auth/password/change",
+    "/api/v1/me/classes",
+    "/api/v1/me/enrollments",
+    "/api/v1/me/enrollments/qr",
+}
+
+
+def is_g3_escape(path: str) -> bool:
+    """精确路径 + 显式动态段；不使用通配/正则。"""
+    if path in G3_ESCAPE_EXACT:
+        return True
+    enroll_prefix = "/api/v1/me/enrollments/"
+    if path.startswith(enroll_prefix) and path[len(enroll_prefix):].isdigit():
+        return True
+    class_prefix = "/api/v1/me/classes/"
+    if path.startswith(class_prefix):
+        rest = path[len(class_prefix):]
+        parts = rest.split("/")
+        return len(parts) == 2 and parts[0].isdigit() and parts[1] == "activate"
+    return False
 
 
 @dataclass
@@ -45,6 +80,8 @@ class CurrentUser:
     exp: int
     auth_version: int = 1
     must_change_password: bool = False
+    must_bind_email: bool = False
+    email_verified: bool = False
     class_status: int = 1
 
 
@@ -115,14 +152,38 @@ def get_current_user(
         raise AppException(ErrorCode.SESSION_EXPIRED, "登录已失效，请重新登录")
     current.auth_version = db_version
     current.must_change_password = bool(getattr(user, "must_change_password", 0))
-    if current.role == "student" and current.class_id:
-        klass = db.get(Class, current.class_id)
-        current.class_status = int(klass.status) if klass else 0
+    current.email_verified = bool(getattr(user, "email_verified", 0))
+    current.must_bind_email = not current.email_verified
     if current.must_change_password and request.url.path not in ALLOWED_WHEN_PASSWORD_CHANGE:
         raise AppException(
             ErrorCode.PASSWORD_CHANGE_REQUIRED,
             "首次登录或密码已被重置，请先修改密码",
         )
+    if current.must_bind_email and request.url.path not in ALLOWED_WHEN_EMAIL_BIND:
+        raise AppException(ErrorCode.EMAIL_BIND_REQUIRED, "请先绑定邮箱")
+    if current.role == "student":
+        escape_g3 = is_g3_escape(request.url.path)
+        if current.class_id:
+            klass = db.get(Class, current.class_id)
+            current.class_status = int(klass.status) if klass else 0
+            enrollment = (
+                db.query(ClassEnrollment.id)
+                .filter(
+                    ClassEnrollment.student_id == current.user_id,
+                    ClassEnrollment.class_id == current.class_id,
+                    ClassEnrollment.status == 1,
+                )
+                .first()
+            )
+            if not escape_g3:
+                if current.class_status != 1:
+                    raise AppException(ErrorCode.CLASS_ARCHIVED, "班级已归档，仅可查看历史数据")
+                if enrollment is None:
+                    raise AppException(
+                        ErrorCode.ENROLLMENT_INVALID, "尚未加入该班级或已退班"
+                    )
+        elif not escape_g3:
+            raise AppException(ErrorCode.ENROLLMENT_INVALID, "尚未加入班级，请先加入班级")
 
     request.state.user_id = current.user_id
     request.state.class_id = current.class_id
@@ -172,6 +233,15 @@ def require_student(current: CurrentUser = Depends(get_current_user)) -> Current
     """学生角色依赖；教师调用学生接口返回 40301。"""
     if current.role != "student":
         raise AppException(ErrorCode.ROLE_FORBIDDEN, "角色无权限")
+    return current
+
+
+def require_student_class_context(
+    current: CurrentUser = Depends(require_student),
+) -> CurrentUser:
+    """需要班级上下文的业务路由显式依赖；NULL 统一 40916。"""
+    if not current.class_id:
+        raise AppException(ErrorCode.ENROLLMENT_INVALID, "尚未加入班级，请先加入班级")
     return current
 
 

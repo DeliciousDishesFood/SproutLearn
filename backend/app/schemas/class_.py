@@ -27,3 +27,37 @@ class ClassCreateRequest(BaseModel):
 
 class StudentStatusRequest(BaseModel):
     status: Literal[0, 1]
+
+
+class EnrollmentCreateRequest(BaseModel):
+    invite_code: str
+    roster_no: str | None = None
+
+    @field_validator("invite_code")
+    @classmethod
+    def _invite(cls, value: str) -> str:
+        code = (value or "").strip().upper()
+        if len(code) != 6 or not code.isalnum():
+            raise ValueError("邀请码必须为 6 位大写字母或数字")
+        return code
+
+    @field_validator("roster_no")
+    @classmethod
+    def _roster(cls, value: str | None) -> str | None:
+        text = (value or "").strip()
+        if len(text) > 32:
+            raise ValueError("班内序号不能超过 32 个字符")
+        return text or None
+
+
+class QrEnrollRequest(BaseModel):
+    token: str
+    confirm: bool = False
+
+    @field_validator("token")
+    @classmethod
+    def _token(cls, value: str) -> str:
+        text = (value or "").strip()
+        if not text:
+            raise ValueError("二维码令牌不能为空")
+        return text

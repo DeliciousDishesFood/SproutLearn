@@ -1,4 +1,4 @@
-"""鉴权相关请求模型：字段校验规则严格对齐契约 §7.3。"""
+"""M-A 认证请求模型：注册、登录、邮箱验证码、绑定/换绑、重置/改密。"""
 
 from __future__ import annotations
 
@@ -15,18 +15,36 @@ from app.utils.validators import (
     validate_student_no,
 )
 
+EmailPurpose = Literal[
+    "register_student",
+    "register_teacher",
+    "reset_password",
+    "bind_legacy",
+    "rebind_email",
+    "change_password",
+    "export_data",
+]
+
+
+def _email(value: str | None) -> str:
+    text = (value or "").strip().lower()
+    if len(text) > 254:
+        raise ValueError("邮箱长度不能超过 254 个字符")
+    result = validate_email(text)
+    if result is None:
+        raise ValueError("邮箱不能为空")
+    return result
+
 
 class TeacherRegisterRequest(BaseModel):
-    account: str
+    email: str | None = None
+    account: str | None = None
     name: str
     password: str
-    email: str | None = None
+    captcha_id: str | None = None
+    captcha_code: str | None = None
+    email_code: str | None = None
     phone: str | None = None
-
-    @field_validator("account")
-    @classmethod
-    def _account(cls, value: str) -> str:
-        return validate_account(value)
 
     @field_validator("name")
     @classmethod
@@ -38,53 +56,107 @@ class TeacherRegisterRequest(BaseModel):
     def _password(cls, value: str) -> str:
         return validate_password(value)
 
+    @field_validator("account")
+    @classmethod
+    def _account(cls, value: str | None) -> str | None:
+        return validate_account(value) if value else None
+
     @field_validator("email")
     @classmethod
     def _email(cls, value: str | None) -> str | None:
-        return validate_email(value)
+        return _email(value) if value else None
 
     @field_validator("phone")
     @classmethod
     def _phone(cls, value: str | None) -> str | None:
         return validate_phone(value)
 
+    @model_validator(mode="after")
+    def _choose_identifier(self) -> "TeacherRegisterRequest":
+        if not self.email and not self.account:
+            raise ValueError("邮箱或账号至少填写一个")
+        return self
 
-class LoginRequest(BaseModel):
-    role: Literal["teacher", "student"]
-    account: str | None = None
-    class_code: str | None = None
-    student_no: str | None = None
+
+class StudentRegisterRequest(BaseModel):
+    email: str
     password: str
+    name: str
+    captcha_id: str
+    captcha_code: str
+    email_code: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _email(value)
 
     @field_validator("password")
     @classmethod
     def _password(cls, value: str) -> str:
         return validate_password(value)
 
-    @model_validator(mode="after")
-    def _check_role_fields(self) -> "LoginRequest":
-        if self.role == "teacher":
-            if not self.account:
-                raise ValueError("教师登录必须填写 account")
-            self.account = validate_account(self.account)
-        else:
-            if not self.class_code or not self.student_no:
-                raise ValueError("学生登录必须填写 class_code 与 student_no")
-            self.class_code = self.class_code.strip().upper()
-            if len(self.class_code) != 6 or not self.class_code.isalnum():
-                raise ValueError("班级编号必须为 6 位字母或数字")
-            self.student_no = validate_student_no(self.student_no)
-        return self
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return validate_name(value)
 
 
-class PasswordChangeRequest(BaseModel):
-    current_password: str
-    new_password: str
+class CaptchaIssueResponse(BaseModel):
+    captcha_id: str
+    svg: str
+    expires_in: int
 
-    @field_validator("current_password", "new_password")
+
+class EmailCodeRequest(BaseModel):
+    email: str
+    purpose: EmailPurpose
+    captcha_id: str
+    captcha_code: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _email(value)
+
+
+class LoginRequest(BaseModel):
+    role: Literal["teacher", "student"]
+    email: str | None = None
+    account: str | None = None
+    class_code: str | None = None
+    student_no: str | None = None
+    password: str
+    captcha_id: str | None = None
+    captcha_code: str | None = None
+
+    @field_validator("password")
     @classmethod
     def _password(cls, value: str) -> str:
         return validate_password(value)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str | None) -> str | None:
+        return _email(value) if value else None
+
+    @model_validator(mode="after")
+    def _check_role_fields(self) -> "LoginRequest":
+        if self.role == "teacher":
+            if not self.email and not self.account:
+                raise ValueError("教师登录必须填写邮箱或账号")
+            if self.account:
+                self.account = validate_account(self.account)
+        else:
+            if not self.email and (not self.class_code or not self.student_no):
+                raise ValueError("学生登录必须填写邮箱，或班级编号与学号")
+            if self.class_code:
+                self.class_code = self.class_code.strip().upper()
+                if len(self.class_code) != 6 or not self.class_code.isalnum():
+                    raise ValueError("班级编号必须为 6 位字母或数字")
+                if self.student_no:
+                    self.student_no = validate_student_no(self.student_no)
+        return self
 
 
 class StudentJoinRequest(BaseModel):
@@ -110,6 +182,71 @@ class StudentJoinRequest(BaseModel):
     @classmethod
     def _name(cls, value: str) -> str:
         return validate_name(value)
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        return validate_password(value)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+    email_code: str | None = None
+
+    @field_validator("current_password", "new_password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        return validate_password(value)
+
+
+class PasswordResetRequest(BaseModel):
+    email: str
+    new_password: str
+    captcha_id: str
+    captcha_code: str
+    email_code: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _email(value)
+
+    @field_validator("new_password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        return validate_password(value)
+
+
+class EmailBindRequest(BaseModel):
+    email: str
+    password: str
+    captcha_id: str
+    captcha_code: str
+    email_code: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _email(value)
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        return validate_password(value)
+
+
+class EmailRebindRequest(BaseModel):
+    new_email: str
+    password: str
+    captcha_id: str
+    captcha_code: str
+    email_code: str
+
+    @field_validator("new_email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _email(value)
 
     @field_validator("password")
     @classmethod

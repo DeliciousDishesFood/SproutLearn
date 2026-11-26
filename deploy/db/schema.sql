@@ -12,7 +12,9 @@ CREATE TABLE IF NOT EXISTS `teacher` (
   `account` VARCHAR(64) NOT NULL,
   `password_hash` VARCHAR(100) NOT NULL,
   `name` VARCHAR(50) NOT NULL,
-  `email` VARCHAR(120) DEFAULT NULL,
+  `email` VARCHAR(254) DEFAULT NULL,
+  `email_verified` TINYINT NOT NULL DEFAULT 0,
+  `email_verified_at` DATETIME DEFAULT NULL,
   `phone` VARCHAR(20) DEFAULT NULL,
   `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1 正常 / 0 禁用',
   `auth_version` INT NOT NULL DEFAULT 1 COMMENT '会话版本',
@@ -22,7 +24,7 @@ CREATE TABLE IF NOT EXISTS `teacher` (
   `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_teacher_account` (`account`),
-  KEY `idx_teacher_email` (`email`),
+  UNIQUE KEY `uk_teacher_email` (`email`),
   KEY `idx_teacher_phone` (`phone`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='教师';
 
@@ -92,10 +94,14 @@ CREATE TABLE IF NOT EXISTS `class_invite` (
 -- 5.5 student
 CREATE TABLE IF NOT EXISTS `student` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `class_id` BIGINT UNSIGNED NOT NULL,
-  `student_no` VARCHAR(32) NOT NULL,
+  `class_id` BIGINT UNSIGNED NULL,
+  `student_no` VARCHAR(32) NULL,
   `name` VARCHAR(50) NOT NULL,
   `password_hash` VARCHAR(100) NOT NULL,
+  `email` VARCHAR(254) DEFAULT NULL,
+  `email_verified` TINYINT NOT NULL DEFAULT 0,
+  `email_verified_at` DATETIME DEFAULT NULL,
+  `login_alias` VARCHAR(64) DEFAULT NULL,
   `xp_total` INT UNSIGNED NOT NULL DEFAULT 0,
   `level` TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1 正常 / 0 禁用',
@@ -108,9 +114,32 @@ CREATE TABLE IF NOT EXISTS `student` (
   `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_class_student_no` (`class_id`, `student_no`),
+  UNIQUE KEY `uk_student_email` (`email`),
+  UNIQUE KEY `uk_student_login_alias` (`login_alias`),
   KEY `idx_student_class` (`class_id`),
   CONSTRAINT `fk_student_class` FOREIGN KEY (`class_id`) REFERENCES `class` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学生';
+
+-- M-A 5.5.1 学生-班级入班关系
+CREATE TABLE IF NOT EXISTS `class_enrollment` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `student_id` BIGINT UNSIGNED NOT NULL,
+  `class_id` BIGINT UNSIGNED NOT NULL,
+  `roster_no` VARCHAR(32) DEFAULT NULL,
+  `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1=active, 0=inactive',
+  `source` VARCHAR(16) NOT NULL DEFAULT 'migration',
+  `joined_at` DATETIME NOT NULL,
+  `left_at` DATETIME DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_enroll_student_class` (`student_id`, `class_id`),
+  UNIQUE KEY `uk_enroll_class_roster` (`class_id`, `roster_no`),
+  KEY `idx_enroll_student_status` (`student_id`, `status`),
+  KEY `idx_enroll_class_status` (`class_id`, `status`),
+  CONSTRAINT `fk_enroll_student` FOREIGN KEY (`student_id`) REFERENCES `student` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_enroll_class` FOREIGN KEY (`class_id`) REFERENCES `class` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学生-班级入班关系';
 
 -- M3.2 学生每日经验
 CREATE TABLE IF NOT EXISTS `student_daily_xp` (
@@ -159,7 +188,7 @@ CREATE TABLE IF NOT EXISTS `class_xp_switch` (
 -- 这里按最小技术偏差使用 VIRTUAL（唯一性与 NULL 语义等价）。契约异议见 handoff。
 CREATE TABLE IF NOT EXISTS `qq_binding` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `class_id` BIGINT UNSIGNED NOT NULL,
+  `class_id` BIGINT UNSIGNED NULL,
   `student_id` BIGINT UNSIGNED NOT NULL,
   `qq_openid` VARCHAR(64) NOT NULL,
   `active_student_id` BIGINT UNSIGNED GENERATED ALWAYS AS (IF(`status` = 1, `student_id`, NULL)) VIRTUAL,

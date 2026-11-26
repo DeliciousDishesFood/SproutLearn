@@ -6,6 +6,7 @@ from app.models.attempt import Attempt
 from app.models.base import Base
 from app.models.bot_notice import BotNotice
 from app.models.class_ import Class
+from app.models.class_enrollment import ClassEnrollment
 from app.models.class_bot_config import ClassBotConfig
 from app.models.class_invite import ClassInvite
 from app.models.class_xp_switch import ClassXpSwitch
@@ -35,6 +36,7 @@ __all__ = [
     "AccountAuditLog",
     "Teacher",
     "Class",
+    "ClassEnrollment",
     "ClassBotConfig",
     "BotNotice",
     "Notification",

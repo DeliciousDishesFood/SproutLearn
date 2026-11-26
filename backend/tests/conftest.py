@@ -178,7 +178,16 @@ def join_student(
         },
     )
     assert response.status_code == 200, response.text
-    return response.json()["data"]
+    data = response.json()["data"]
+    # 该夹具模拟“已完成邮箱升级”的账号；存量未绑定路径由 AC-MA-85 专项用例覆盖
+    with client.testing_session() as db:  # type: ignore[attr-defined]
+        from app.models.student import Student
+
+        student = db.get(Student, data["user"]["id"])
+        student.email = f"legacy-{student.id}@local.test"
+        student.email_verified = 1
+        db.commit()
+    return data
 
 
 @pytest.fixture()

@@ -14,6 +14,7 @@ from app.deps import CurrentUser
 from app.exceptions import AppException, ErrorCode
 from app.middleware import rate_limit
 from app.models.class_ import Class
+from app.models.class_enrollment import ClassEnrollment
 from app.models.student import Student
 from app.models.teacher import Teacher
 from app.repositories.class_repo import ClassRepository
@@ -23,6 +24,7 @@ from app.repositories.teacher_repo import TeacherRepository
 from app.schemas.auth import LoginRequest, TeacherRegisterRequest
 from app.services.code_service import generate_class_code  # noqa: F401 - 保持编码服务统一入口
 from app.services import growth_service
+from app.services.ma_auth_service import mask_email
 from app.utils import cache_keys
 from app.utils.security import (
     burn_password_check,
@@ -31,7 +33,7 @@ from app.utils.security import (
     remaining_ttl,
     verify_password,
 )
-from app.utils.time import fmt_dt, now
+from app.utils.time import fmt_dt, now, now_naive
 
 _settings = get_settings()
 
@@ -66,16 +68,25 @@ def issue_token(
 
 
 def register_teacher(db: Session, payload: TeacherRegisterRequest) -> dict:
-    """教师注册：账号大小写不敏感唯一，注册成功即签发会话。"""
+    """教师注册：新邮箱流程走 M-A；无验证码的旧 account 载荷保持兼容。"""
+    legacy = bool(payload.account) and not payload.captcha_id and not payload.email_code
+    if not legacy:
+        from app.services import ma_auth_service
+
+        return ma_auth_service.register_teacher_email(db, payload)
     repo = TeacherRepository(db)
     if repo.get_by_account(payload.account):
         raise AppException(ErrorCode.ACCOUNT_EXISTS, "账号已存在")
+    if payload.email and db.query(Teacher).filter(Teacher.email == payload.email).first():
+        raise AppException(ErrorCode.EMAIL_EXISTS, "该邮箱已被注册", data={"reason": "email_taken"})
 
     teacher = Teacher(
         account=payload.account,
         password_hash=hash_password(payload.password),
         name=payload.name,
         email=payload.email,
+        email_verified=1 if payload.email else 0,
+        email_verified_at=now_naive() if payload.email else None,
         phone=payload.phone,
         status=1,
         last_login_at=now(),
@@ -94,11 +105,16 @@ def register_teacher(db: Session, payload: TeacherRegisterRequest) -> dict:
     token = issue_token(user_id=teacher.id, role="teacher", class_id=None)
     return {
         "token": token,
+        "must_bind_email": not bool(teacher.email_verified),
+        "must_change_password": bool(teacher.must_change_password),
         "user": {
             "id": teacher.id,
             "role": "teacher",
             "name": teacher.name,
             "account": teacher.account,
+            "email": mask_email(teacher.email),
+            "email_verified": bool(teacher.email_verified),
+            "must_bind_email": not bool(teacher.email_verified),
         },
     }
 
@@ -134,11 +150,15 @@ def _login_teacher(db: Session, payload: LoginRequest) -> dict:
     return {
         "token": token,
         "must_change_password": bool(teacher.must_change_password),
+        "must_bind_email": not bool(teacher.email_verified),
         "user": {
             "id": teacher.id,
             "role": "teacher",
             "name": teacher.name,
             "account": teacher.account,
+            "email": mask_email(teacher.email),
+            "email_verified": bool(teacher.email_verified),
+            "must_bind_email": not bool(teacher.email_verified),
             "must_change_password": bool(teacher.must_change_password),
         },
     }
@@ -184,10 +204,14 @@ def _login_student(db: Session, payload: LoginRequest) -> dict:
     return {
         "token": token,
         "must_change_password": bool(student.must_change_password),
+        "must_bind_email": not bool(student.email_verified),
         "user": {
             "id": student.id,
             "role": "student",
             "name": student.name,
+            "email": mask_email(student.email),
+            "email_verified": bool(student.email_verified),
+            "must_bind_email": not bool(student.email_verified),
             "class_id": klass.id,
             "class_code": klass.class_code,
             "student_no": student.student_no,
@@ -196,14 +220,18 @@ def _login_student(db: Session, payload: LoginRequest) -> dict:
 
 
 def login(db: Session, payload: LoginRequest) -> dict:
-    """教师/学生共用登录入口，按 role 分流。"""
+    """教师/学生共用登录入口；邮箱登录走 M-A，旧标识保持兼容。"""
+    if payload.email:
+        from app.services import ma_auth_service
+
+        return ma_auth_service.login_email(db, payload)
     if payload.role == "teacher":
         return _login_teacher(db, payload)
     return _login_student(db, payload)
 
 
 def current_user_info(db: Session, current: CurrentUser) -> dict:
-    """API-04 当前用户信息。"""
+    """API-04 当前用户信息；邮箱只返回掩码，班级取自会话/active enrollment。"""
     if current.role == "teacher":
         teacher = TeacherRepository(db).get(current.user_id)
         if teacher is None or teacher.status != 1:
@@ -213,6 +241,9 @@ def current_user_info(db: Session, current: CurrentUser) -> dict:
             "role": "teacher",
             "name": teacher.name,
             "account": teacher.account,
+            "email": mask_email(teacher.email),
+            "email_verified": bool(teacher.email_verified),
+            "must_bind_email": not bool(teacher.email_verified),
             "created_at": fmt_dt(teacher.created_at),
             "must_change_password": bool(teacher.must_change_password),
         }
@@ -220,18 +251,39 @@ def current_user_info(db: Session, current: CurrentUser) -> dict:
     student = db.get(Student, current.user_id)
     if student is None or student.status != 1:
         raise AppException(ErrorCode.SESSION_EXPIRED, "登录已过期")
-    klass = db.get(Class, student.class_id)
-    if klass is None:
-        raise AppException(ErrorCode.SESSION_EXPIRED, "登录已过期")
+    active_class_id = current.class_id or student.class_id
+    klass = db.get(Class, active_class_id) if active_class_id else None
+    if klass is not None and klass.status != 1:
+        klass = None
+    enrollment = None
+    if klass is not None:
+        enrollment = (
+            db.query(ClassEnrollment)
+            .filter(
+                ClassEnrollment.student_id == student.id,
+                ClassEnrollment.class_id == klass.id,
+                ClassEnrollment.status == 1,
+            )
+            .first()
+        )
     binding = QqBindingRepository(db).get_active_by_student(student.id)
+    classes_count = (
+        db.query(ClassEnrollment)
+        .filter(ClassEnrollment.student_id == student.id, ClassEnrollment.status == 1)
+        .count()
+    )
     return {
         "id": student.id,
         "role": "student",
         "name": student.name,
-        "class_id": student.class_id,
-        "class_code": klass.class_code,
-        "class_name": klass.class_name,
-        "student_no": student.student_no,
+        "email": mask_email(student.email),
+        "email_verified": bool(student.email_verified),
+        "must_bind_email": not bool(student.email_verified),
+        "class_id": klass.id if klass else None,
+        "class_code": klass.class_code if klass else None,
+        "class_name": klass.class_name if klass else None,
+        "student_no": enrollment.roster_no if enrollment else student.student_no,
+        "classes_count": classes_count,
         "level": student.level,
         "xp_total": student.xp_total,
         "must_change_password": bool(student.must_change_password),

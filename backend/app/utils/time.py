@@ -43,3 +43,12 @@ def to_epoch(value: datetime | None) -> int | None:
 def utc_now_epoch() -> int:
     """当前 UTC 时间戳（JWT iat/exp 使用）。"""
     return int(datetime.now(timezone.utc).timestamp())
+
+
+def iso_utc(value: datetime | None) -> str | None:
+    """数据库 naive 本地时间 → ISO 8601 UTC 带 Z。"""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=get_settings().timezone)
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

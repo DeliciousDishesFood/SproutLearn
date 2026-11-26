@@ -24,6 +24,9 @@ export interface TeacherUser {
   role: 'teacher'
   name: string
   account: string
+  email?: string | null
+  email_verified?: boolean
+  must_bind_email?: boolean
   created_at?: string
   must_change_password?: boolean
 }
@@ -39,6 +42,9 @@ export interface StudentUser {
   level?: number
   xp_total?: number
   qq_bound?: boolean
+  email?: string | null
+  email_verified?: boolean
+  must_bind_email?: boolean
   must_change_password?: boolean
 }
 
@@ -71,6 +77,62 @@ export interface AuthResult {
   token: string
   user: TeacherUser | StudentUser
   must_change_password?: boolean
+  must_bind_email?: boolean
+}
+
+export type EmailPurpose =
+  | 'register_student'
+  | 'register_teacher'
+  | 'reset_password'
+  | 'bind_legacy'
+  | 'rebind_email'
+  | 'change_password'
+  | 'export_data'
+
+export interface CaptchaResult {
+  captcha_id: string
+  svg: string
+  expires_in: number
+}
+
+export interface EmailCodePayload {
+  email: string
+  purpose: EmailPurpose
+  captcha_id: string
+  captcha_code: string
+}
+
+export interface StudentRegisterPayload {
+  email: string
+  password: string
+  name: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
+}
+
+export interface EmailBindPayload {
+  email: string
+  password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
+}
+
+export interface EmailRebindPayload {
+  new_email: string
+  password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
+}
+
+export interface PasswordResetPayload {
+  email: string
+  new_password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
 }
 
 export interface PasswordChangePayload {
@@ -942,3 +1004,43 @@ export interface DocDetail extends DocListItem {
   markdown: string
 }
 
+
+
+// ---------------- M-A B3 班级关系 ----------------
+
+export interface EnrollmentItem {
+  id: number
+  class_id: number
+  class_code: string | null
+  class_name: string | null
+  roster_no: string | null
+  status: number
+}
+
+export interface EnrollmentResult {
+  enrollment: EnrollmentItem
+  activated: boolean
+  already: boolean
+}
+
+export interface MyClassItem {
+  enrollment_id: number
+  class_id: number
+  class_code: string | null
+  class_name: string | null
+  course_name: string | null
+  roster_no: string | null
+  status: number
+  is_active: boolean
+}
+
+export interface MyClassesResult {
+  list: MyClassItem[]
+}
+
+export interface EnrollTokenResult {
+  token: string
+  expires_at: string
+  join_url: string
+  qr_svg: string | null
+}

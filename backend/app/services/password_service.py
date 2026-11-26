@@ -15,6 +15,7 @@ from app.models.teacher import Teacher
 from app.redis_client import get_redis_client
 from app.schemas.auth import PasswordChangeRequest
 from app.services.audit_service import write_audit
+from app.services import email_code_service
 from app.services.class_service import require_active_class
 from app.utils import cache_keys
 from app.utils.security import hash_password, verify_password
@@ -57,7 +58,7 @@ def change_password(
     payload: PasswordChangeRequest,
     *,
     request_id: str | None = None,
-) -> None:
+) -> dict:
     if current.role == "teacher":
         user = db.get(Teacher, current.user_id)
         target_role = "teacher"
@@ -81,9 +82,13 @@ def change_password(
             request_id=request_id,
         )
         db.commit()
-        raise AppException(ErrorCode.VALIDATION_ERROR, "当前密码错误", http_status=400)
+        raise AppException(ErrorCode.BAD_CREDENTIALS, "当前密码错误")
     if verify_password(payload.new_password, user.password_hash):
         raise AppException(ErrorCode.VALIDATION_ERROR, "新密码不能与当前密码相同", http_status=400)
+    if bool(getattr(user, "email_verified", 0)):
+        if not payload.email_code:
+            raise AppException(ErrorCode.VALIDATION_ERROR, "已绑定邮箱的账号必须填写邮箱验证码", http_status=400)
+        email_code_service.verify(user.email or "", "change_password", payload.email_code)
     user.password_hash = hash_password(payload.new_password)
     user.auth_version = int(user.auth_version or 1) + 1
     user.must_change_password = 0
@@ -102,7 +107,8 @@ def change_password(
     try:
         _redis().delete(key)
     except Exception:  # noqa: BLE001 - Redis 故障不阻断已完成的改密
-        return
+        pass
+    return {"changed": True}
 
 
 def _generate_temporary_password() -> str:
