@@ -74,6 +74,12 @@
   --scrollbar-track: transparent;
   --overlay: rgba(16, 21, 27, 0.42);
   --font: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  /* 动效 token：全站唯一时长/缓动来源，组件内禁止散落魔法值。 */
+  --dur-fast: 200ms;
+  --dur-sheet: 250ms;
+  --dur-leave: 120ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   /* 层级 token：sticky < drawer < modal < popover（弹窗内下拉需盖住弹窗）< toast。 */
   --z-sticky: 30;
   --z-drawer: 70;

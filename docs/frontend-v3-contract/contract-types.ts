@@ -1046,3 +1046,8 @@ export interface EnrollTokenResult {
   join_url: string
   qr_svg: string | null
 }
+
+
+// ---------------- v1.4 due_at 校验 ----------------
+
+export type DueAtReason = 'past' | 'buffer' | 'shrink_after_attempts'

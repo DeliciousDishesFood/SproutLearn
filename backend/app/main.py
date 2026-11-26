@@ -78,9 +78,12 @@ def _register_exception_handlers(application: FastAPI) -> None:
     @application.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError):
         errors = exc.errors()
-        if any(str(item.get("loc", [""])[-1]) == "due_at" for item in errors):
-            message = " ".join(str(item.get("msg", "")) for item in errors)
-            reason = "past" if "早于当前" in message else "too_soon"
+        due_error = next(
+            (item for item in errors if str(item.get("loc", [""])[-1]) == "due_at"),
+            None,
+        )
+        if due_error is not None:
+            reason = str((due_error.get("ctx") or {}).get("reason") or "buffer")
             return JSONResponse(
                 status_code=400,
                 content=fail(

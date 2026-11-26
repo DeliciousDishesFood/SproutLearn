@@ -1,0 +1,367 @@
+{
+  "shots": [
+    "teacher-settings-1440",
+    "teacher-settings-error-1440",
+    "student-profile-account-1440",
+    "students-filter-disabled-1440",
+    "reset-password-confirm-1440",
+    "temp-password-1440",
+    "reset-password-error-500-1440",
+    "reset-password-error-429-1440",
+    "student-disable-confirm-1440",
+    "class-list-active-1440",
+    "class-archive-confirm-1440",
+    "class-list-archived-1440",
+    "class-detail-archived-1440",
+    "class-limit-40907-1440",
+    "forced-change-password-1440",
+    "forced-change-password-375",
+    "login-class-archived-1440",
+    "login-account-disabled-1440",
+    "register-password-rule-1440",
+    "class-students-375",
+    "class-list-375",
+    "teacher-settings-dark-1440"
+  ],
+  "errors": [],
+  "checks": [
+    {
+      "name": "教师账号设置页标题",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "教师账号安全表单 3 个密码框",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "密码规则文案统一",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "40001 优先展示后端密码错误",
+      "pass": true,
+      "detail": "当前密码不正确，请重新输入"
+    },
+    {
+      "name": "失败保留输入",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "改密成功清本地 token",
+      "pass": true,
+      "detail": "null"
+    },
+    {
+      "name": "改密成功回到登录页",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生页有账号安全区",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生页保留 QQ 绑定",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生账号安全 3 个密码框",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生表 5 行",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "停用筛选只剩 1 人",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "停用筛选命中沈予安",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "重置确认包含姓名学号",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "重置确认说明后果",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "临时密码大号等宽展示",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "临时密码只显示一次提示",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "复制后有成功反馈",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "剪贴板内容为临时密码",
+      "pass": true,
+      "detail": "Tmp-9x2Q7K"
+    },
+    {
+      "name": "关闭后页面不再残留临时密码",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "500 在确认框内展示错误",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "500 后保留学生上下文",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "重试后成功返回临时密码",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "429 提示稍后重试",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "40302 使用通用无权限文案",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "停用确认是 danger",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "停用后行内 badge 更新",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "恢复确认是 primary",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "恢复后行内 badge 更新",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Escape 可关闭重置弹窗",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "焦点回到触发按钮",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生页无横向溢出 1440",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "活跃班级 2 个",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "归档确认说明停止服务与可恢复",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "归档后活跃列表移除",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "已归档列表 2 个",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "归档班详情显示只读提示",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "归档班详情隐藏组卷入口",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "恢复后只读提示消失",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "40907 展示上限错误",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "40907 提供归档入口",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "上限入口跳到已归档视图",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "上限入口关闭弹窗",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "临时密码只能进入强制改密页",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "强制页无业务侧栏",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "强制页说明临时密码语义",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "业务接口返回 40303",
+      "pass": true,
+      "detail": "40303"
+    },
+    {
+      "name": "直接访问业务页被拉回强制页",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "强制页 375 无横向溢出",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "强制改密成功回登录",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "强制改密后 token 清空",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "归档班登录显示 40305",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "停用账号登录显示 40304",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "教师注册提示新密码规则",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生表 375 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "班级列表 375 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生表 390 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "班级列表 390 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生表 1024 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "班级列表 1024 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "学生表 1440 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "班级列表 1440 无页面横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "暗色账号设置无横溢",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "暗色主题已应用",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "reduced-motion 学生页可用",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "reduced-motion 无横溢",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "failures": [],
+  "notes": [],
+  "summary": {
+    "total": 66,
+    "passed": 66,
+    "failed": 0,
+    "consoleErrors": 0
+  }
+}

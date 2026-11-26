@@ -82,7 +82,7 @@ function goArchived(): void {
 
 async function create(): Promise<void> {
   if (!form.class_name.trim() || !form.course_name.trim()) {
-    errorText.value = '班级名称和课程名称均为必填'
+    errorText.value = '班级名称和科目名称均为必填'
     return
   }
   creating.value = true
@@ -213,7 +213,7 @@ onMounted(load)
       <BaseField label="班级名称" required>
         <input v-model="form.class_name" type="text" placeholder="例如 高二(2)班" />
       </BaseField>
-      <BaseField label="课程名称" required>
+      <BaseField label="科目名称" required>
         <input v-model="form.course_name" type="text" placeholder="例如 Python 程序设计" />
       </BaseField>
       <p v-if="errorText" class="form-error">{{ errorText }}</p>

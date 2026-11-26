@@ -104,13 +104,13 @@ def _assert_due_at(due_at, *, existing=None, has_attempts: bool = False) -> None
         if due_at < base + timedelta(minutes=_settings.due_at_min_buffer_minutes):
             raise AppException(
                 ErrorCode.DUE_AT_INVALID, "截止时间需晚于当前至少 10 分钟",
-                data={"reason": "too_soon", "prd_reason": "buffer"},
+                data={"reason": "buffer"},
             )
     if has_attempts and existing is not None:
         if due_at is None or due_at < existing:
             raise AppException(
                 ErrorCode.DUE_AT_INVALID, "已有学生作答，截止时间只能延后",
-                data={"reason": "shrink_forbidden", "prd_reason": "shrink_after_attempts"},
+                data={"reason": "shrink_after_attempts"},
             )
 
 

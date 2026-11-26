@@ -195,7 +195,7 @@ onMounted(load)
 
   <BaseCard title="上传资料" meta="支持多文件，部分失败不影响其余文件">
     <div class="form" style="margin-top: 12px">
-      <BaseField label="课程名称（选填）" hint="不填则使用班级课程名称">
+      <BaseField label="科目名称（选填）" hint="不填则使用班级科目名称">
         <input v-model="courseName" class="input" type="text" placeholder="例如 Python 程序设计" />
       </BaseField>
 

@@ -33,8 +33,6 @@ def upgrade() -> None:
         op.execute("ALTER TABLE `student` DROP COLUMN `class_id`")
         op.execute("ALTER TABLE `qq_binding` DROP FOREIGN KEY `fk_binding_class`")
         op.execute("ALTER TABLE `qq_binding` DROP COLUMN `class_id`")
-        op.execute("ALTER TABLE `student` MODIFY `email` VARCHAR(254) NOT NULL")
-        op.execute("ALTER TABLE `teacher` MODIFY `email` VARCHAR(254) NOT NULL")
     else:
         with op.batch_alter_table("student") as batch:
             batch.drop_constraint("fk_student_class", type_="foreignkey")
@@ -44,10 +42,6 @@ def upgrade() -> None:
         with op.batch_alter_table("qq_binding") as batch:
             batch.drop_constraint("fk_binding_class", type_="foreignkey")
             batch.drop_column("class_id")
-        with op.batch_alter_table("student") as batch:
-            batch.alter_column("email", existing_type=sa.String(254), nullable=False)
-        with op.batch_alter_table("teacher") as batch:
-            batch.alter_column("email", existing_type=sa.String(254), nullable=False)
 
 
 def downgrade() -> None:
@@ -64,8 +58,6 @@ def downgrade() -> None:
             "FOREIGN KEY (`class_id`) REFERENCES `class`(`id`) ON DELETE CASCADE"
         )
         op.execute("ALTER TABLE `student` ADD UNIQUE KEY `uk_class_student_no` (`class_id`, `student_no`)")
-        op.execute("ALTER TABLE `student` MODIFY `email` VARCHAR(254) NULL")
-        op.execute("ALTER TABLE `teacher` MODIFY `email` VARCHAR(254) NULL")
     else:
         with op.batch_alter_table("student") as batch:
             batch.add_column(sa.Column("class_id", sa.BigInteger(), nullable=True))
@@ -82,7 +74,3 @@ def downgrade() -> None:
             batch.create_foreign_key(
                 "fk_binding_class", "class", ["class_id"], ["id"], ondelete="CASCADE"
             )
-        with op.batch_alter_table("student") as batch:
-            batch.alter_column("email", existing_type=sa.String(254), nullable=True)
-        with op.batch_alter_table("teacher") as batch:
-            batch.alter_column("email", existing_type=sa.String(254), nullable=True)

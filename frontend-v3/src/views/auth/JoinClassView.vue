@@ -37,7 +37,7 @@ async function submit(): Promise<void> {
       name: form.name.trim(),
       password: form.password,
     })
-    toast.success('已加入班级')
+    toast.success('已加入课程')
     await router.replace('/student')
   } catch (error) {
     errorText.value = toUserMessage(error)
@@ -58,9 +58,9 @@ async function submit(): Promise<void> {
         <div class="story">
           <p class="eyebrow">JOIN CLASS</p>
           <h1>带着邀请码，<br />开始今天的练习。</h1>
-          <p class="story__lede">向班级老师索取 6 位邀请码，填写学号与姓名即可加入班级。</p>
+          <p class="story__lede">向课程老师索取 6 位邀请码，填写学号与姓名即可加入课程。</p>
           <ul class="story__list">
-            <li><i></i>加入后即可看到班级试卷与待办</li>
+            <li><i></i>加入后即可看到课程作业与待办</li>
             <li><i></i>练习中可选中题目文字问问小芽</li>
             <li><i></i>经验、等级与成长记录自动累计</li>
           </ul>
@@ -70,11 +70,11 @@ async function submit(): Promise<void> {
       <section class="login-form-wrap">
         <form class="login-card" novalidate @submit.prevent="submit">
           <header class="login-card__head">
-            <h2>加入班级</h2>
+            <h2>加入课程</h2>
             <p>加入成功后会自动登录学生账号。</p>
           </header>
 
-          <BaseField label="邀请码" hint="6 位邀请码，向班级老师索取">
+          <BaseField label="邀请码" hint="6 位邀请码，向课程老师索取">
             <input
               v-model="form.invite_code"
               type="text"
@@ -85,7 +85,7 @@ async function submit(): Promise<void> {
           </BaseField>
           <div class="form-row">
             <BaseField label="学号">
-              <input v-model="form.student_no" type="text" autocomplete="username" placeholder="班级学号" />
+              <input v-model="form.student_no" type="text" autocomplete="username" placeholder="学号" />
             </BaseField>
             <BaseField label="姓名">
               <input v-model="form.name" type="text" autocomplete="name" placeholder="真实姓名" />

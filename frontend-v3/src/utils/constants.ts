@@ -224,3 +224,10 @@ export const QUESTION_IMPORT_ACCEPT = '.json,.xlsx,.xls,.csv'
 export const QUESTION_IMPORT_MAX_MB = 10
 export const UPLOAD_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.md,.txt'
 export const UPLOAD_MAX_MB = toPositiveInt(env.VITE_UPLOAD_MAX_MB, 50)
+
+
+export const DUE_AT_REASON = {
+  PAST: 'past',
+  BUFFER: 'buffer',
+  SHRINK_AFTER_ATTEMPTS: 'shrink_after_attempts',
+} as const

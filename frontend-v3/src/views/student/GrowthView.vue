@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { Sprout } from 'lucide-vue-next'
+import { onMounted, ref } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import HeatDots from '@/components/ui/HeatDots.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import GrowthPanel from '@/components/business/GrowthPanel.vue'
 import { workbenchApi } from '@/api/workbench'
 import { toUserMessage } from '@/api/client'
 import type { ActivityDay, GrowthSummary } from '@/api/contract'
@@ -13,9 +13,6 @@ const growth = ref<GrowthSummary | null>(null)
 const activity = ref<ActivityDay[]>([])
 const loading = ref(true)
 const errorText = ref('')
-
-const level = computed(() => growth.value?.level ?? null)
-const progress = computed(() => Math.min(100, Math.max(0, level.value?.progress_pct ?? 0)))
 
 const SOURCE_LABEL: Record<string, string> = {
   login: '每日登录',
@@ -72,27 +69,7 @@ onMounted(load)
   <p v-if="loading" class="loading-line">正在读取成长记录…</p>
 
   <template v-else-if="growth">
-    <section class="growth-hero">
-      <header class="growth-hero__head">
-        <div>
-          <p class="growth-hero__eyebrow">当前等级</p>
-          <p class="growth-hero__level">
-            <span class="growth-hero__badge" aria-hidden="true"><Sprout :size="16" /></span>
-            Lv.{{ level?.level ?? 1 }} · {{ level?.title ?? '青芽' }}
-          </p>
-        </div>
-        <span class="growth-hero__xp">{{ growth.xp_total }} XP</span>
-      </header>
-      <div class="growth-hero__progress">
-        <span class="progress__bar"><i :style="{ transform: `scaleX(${progress / 100})` }" /></span>
-        <span class="growth-hero__pct">{{ progress }}%</span>
-      </div>
-      <div class="growth-hero__meta">
-        <span>本等级起点 {{ level?.min_xp ?? 0 }} XP</span>
-        <span v-if="level?.next_min_xp">距下一级还需 {{ level?.xp_to_next ?? 0 }} XP</span>
-        <span v-else>已达最高等级</span>
-      </div>
-    </section>
+    <GrowthPanel variant="student" />
 
     <section class="card">
       <header class="card__head">

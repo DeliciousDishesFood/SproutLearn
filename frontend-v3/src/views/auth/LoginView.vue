@@ -6,10 +6,12 @@ import PublicLayout from '@/layouts/PublicLayout.vue'
 import BaseField from '@/components/ui/BaseField.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseTabs from '@/components/ui/BaseTabs.vue'
+import AuthCaptcha from '@/components/business/AuthCaptcha.vue'
 import GrowthTrack from '@/components/business/GrowthTrack.vue'
 import { useAuthStore } from '@/stores/auth'
 import { workbenchApi } from '@/api/workbench'
 import { isApiError, toUserMessage } from '@/api/client'
+import { ERROR_CODE } from '@/utils/constants'
 import type { LoginPayload } from '@/api/contract'
 import xiaoyaBot from '@/assets/brand/xiaoya-bot.png'
 
@@ -23,8 +25,14 @@ const ROLES = [
 ]
 
 const mode = ref<'teacher' | 'student'>('teacher')
-const teacherForm = reactive({ account: '', password: '' })
-const studentForm = reactive({ class_code: '', student_no: '', password: '' })
+/** 学生登录默认走邮箱；存量账号可切到班级学号。 */
+const studentEmailMode = ref(true)
+const teacherForm = reactive({ identifier: '', password: '' })
+const studentForm = reactive({ email: '', password: '' })
+const legacyForm = reactive({ class_code: '', student_no: '', password: '' })
+const captchaCode = ref('')
+const captchaId = ref('')
+const captchaRef = ref<InstanceType<typeof AuthCaptcha> | null>(null)
 const loading = ref(false)
 const errorText = ref('')
 const showPassword = ref(false)
@@ -32,6 +40,7 @@ const quote = ref<{ text: string; from: string } | null>(null)
 const trackStep = ref(0)
 
 const panelLabelId = computed(() => `login-role-tab-${mode.value}`)
+const teacherEmailMode = computed(() => teacherForm.identifier.includes('@'))
 
 function homePath(): string {
   return auth.isTeacher ? '/teacher' : '/student'
@@ -43,54 +52,105 @@ function setMode(value: string): void {
   mode.value = next
   errorText.value = ''
   showPassword.value = false
+  captchaCode.value = ''
+}
+
+function setStudentMode(emailMode: boolean): void {
+  if (studentEmailMode.value === emailMode) return
+  studentEmailMode.value = emailMode
+  errorText.value = ''
+  showPassword.value = false
+  captchaCode.value = ''
+}
+
+/** 登录成功后的落点：强制改密 > 强制绑邮箱 > 业务首页。 */
+function afterLoginTarget(): string {
+  if (auth.user?.must_change_password) return '/account/change-password?forced=1'
+  if (auth.user?.must_bind_email) {
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    return redirect
+      ? `/account/bind-email?redirect=${encodeURIComponent(redirect)}`
+      : '/account/bind-email'
+  }
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  if (redirect.startsWith('/') && !redirect.startsWith('//')) return redirect
+  return homePath()
+}
+
+function buildPayload(): LoginPayload | null {
+  if (mode.value === 'teacher') {
+    if (!teacherForm.identifier.trim() || !teacherForm.password) {
+      errorText.value = '请填写邮箱/账号和密码'
+      return null
+    }
+    if (teacherEmailMode.value) {
+      if (!captchaCode.value.trim()) {
+        errorText.value = '请输入图形验证码'
+        return null
+      }
+      return {
+        role: 'teacher',
+        email: teacherForm.identifier.trim().toLowerCase(),
+        password: teacherForm.password,
+        captcha_id: captchaId.value,
+        captcha_code: captchaCode.value.trim().toUpperCase(),
+      }
+    }
+    return {
+      role: 'teacher',
+      account: teacherForm.identifier.trim(),
+      password: teacherForm.password,
+    }
+  }
+
+  if (studentEmailMode.value) {
+    if (!studentForm.email.trim() || !studentForm.password) {
+      errorText.value = '请填写邮箱和密码'
+      return null
+    }
+    if (!captchaCode.value.trim()) {
+      errorText.value = '请输入图形验证码'
+      return null
+    }
+    return {
+      role: 'student',
+      email: studentForm.email.trim().toLowerCase(),
+      password: studentForm.password,
+      captcha_id: captchaId.value,
+      captcha_code: captchaCode.value.trim().toUpperCase(),
+    }
+  }
+
+  if (!legacyForm.class_code.trim() || !legacyForm.student_no.trim() || !legacyForm.password) {
+    errorText.value = '请填写班级编号、学号和密码'
+    return null
+  }
+  return {
+    role: 'student',
+    class_code: legacyForm.class_code.trim().toUpperCase(),
+    student_no: legacyForm.student_no.trim(),
+    password: legacyForm.password,
+  }
 }
 
 async function submit(): Promise<void> {
+  if (loading.value) return
   errorText.value = ''
-  if (mode.value === 'teacher') {
-    if (!teacherForm.account.trim() || !teacherForm.password) {
-      errorText.value = '请填写账号和密码'
-      return
-    }
-  } else if (
-    !studentForm.class_code.trim() ||
-    !studentForm.student_no.trim() ||
-    !studentForm.password
-  ) {
-    errorText.value = '请填写班级编号、学号和密码'
-    return
-  }
+  const payload = buildPayload()
+  if (!payload) return
 
   loading.value = true
   try {
-    const payload: LoginPayload =
-      mode.value === 'teacher'
-        ? {
-            role: 'teacher',
-            account: teacherForm.account.trim(),
-            password: teacherForm.password,
-          }
-        : {
-            role: 'student',
-            class_code: studentForm.class_code.trim(),
-            student_no: studentForm.student_no.trim(),
-            password: studentForm.password,
-          }
     await auth.login(payload)
-    if (auth.user?.must_change_password) {
-      await router.replace({ path: '/account/change-password', query: { forced: '1' } })
-      return
-    }
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-    const expected = auth.isTeacher ? '/teacher' : '/student'
-    const target = redirect.startsWith(expected) ? redirect : homePath()
-    await router.replace(target)
+    await router.replace(afterLoginTarget())
   } catch (error) {
-    if (isApiError(error) && error.code === 40103) {
+    if (isApiError(error) && error.code === ERROR_CODE.BAD_CREDENTIALS) {
       errorText.value = '账号或密码错误'
     } else {
       errorText.value = toUserMessage(error)
     }
+    // 验证码一次性：任何失败都换一张，避免用户被已消费的验证码卡住。
+    void captchaRef.value?.refresh()
   } finally {
     loading.value = false
   }
@@ -107,7 +167,7 @@ onMounted(async () => {
   }
 
   if (auth.isLoggedIn) {
-    await router.replace(homePath())
+    await router.replace(afterLoginTarget())
     return
   }
   try {
@@ -185,12 +245,12 @@ onBeforeUnmount(() => window.clearTimeout(trackTimer))
             :aria-labelledby="panelLabelId"
           >
             <template v-if="mode === 'teacher'">
-              <BaseField label="账号">
+              <BaseField label="邮箱 / 账号">
                 <input
-                  v-model="teacherForm.account"
+                  v-model="teacherForm.identifier"
                   type="text"
                   autocomplete="username"
-                  placeholder="教师账号"
+                  placeholder="邮箱或教师账号"
                   @input="errorText = ''"
                 />
               </BaseField>
@@ -215,48 +275,116 @@ onBeforeUnmount(() => window.clearTimeout(trackTimer))
                   </button>
                 </span>
               </BaseField>
+              <BaseField label="图形验证码" hint="邮箱登录必填；看不清可点击图片刷新">
+                <AuthCaptcha
+                  ref="captchaRef"
+                  v-model="captchaCode"
+                  @update:captcha-id="captchaId = $event"
+                />
+              </BaseField>
             </template>
 
             <template v-else>
-              <BaseField label="班级编号">
-                <input
-                  v-model="studentForm.class_code"
-                  type="text"
-                  autocomplete="off"
-                  placeholder="例如 C2026001"
-                  @input="errorText = ''"
-                />
-              </BaseField>
-              <BaseField label="学号">
-                <input
-                  v-model="studentForm.student_no"
-                  type="text"
-                  autocomplete="username"
-                  placeholder="班级学号"
-                  @input="errorText = ''"
-                />
-              </BaseField>
-              <BaseField label="密码">
-                <span class="gt-pw">
+              <div class="gt-switch" role="group" aria-label="学生登录方式">
+                <button
+                  type="button"
+                  :class="{ 'is-on': studentEmailMode }"
+                  :aria-pressed="studentEmailMode"
+                  @click="setStudentMode(true)"
+                >
+                  邮箱登录
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-on': !studentEmailMode }"
+                  :aria-pressed="!studentEmailMode"
+                  @click="setStudentMode(false)"
+                >
+                  班级学号登录
+                </button>
+              </div>
+
+              <template v-if="studentEmailMode">
+                <BaseField label="邮箱">
                   <input
-                    v-model="studentForm.password"
-                    :type="showPassword ? 'text' : 'password'"
-                    autocomplete="current-password"
-                    placeholder="登录密码"
+                    v-model="studentForm.email"
+                    type="email"
+                    autocomplete="username"
+                    placeholder="name@example.com"
                     @input="errorText = ''"
                   />
-                  <button
-                    class="gt-pw__toggle"
-                    type="button"
-                    :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-                    :aria-pressed="showPassword"
-                    @click="showPassword = !showPassword"
-                  >
-                    <EyeOff v-if="showPassword" :size="15" aria-hidden="true" />
-                    <Eye v-else :size="15" aria-hidden="true" />
-                  </button>
-                </span>
-              </BaseField>
+                </BaseField>
+                <BaseField label="密码">
+                  <span class="gt-pw">
+                    <input
+                      v-model="studentForm.password"
+                      :type="showPassword ? 'text' : 'password'"
+                      autocomplete="current-password"
+                      placeholder="登录密码"
+                      @input="errorText = ''"
+                    />
+                    <button
+                      class="gt-pw__toggle"
+                      type="button"
+                      :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                      :aria-pressed="showPassword"
+                      @click="showPassword = !showPassword"
+                    >
+                      <EyeOff v-if="showPassword" :size="15" aria-hidden="true" />
+                      <Eye v-else :size="15" aria-hidden="true" />
+                    </button>
+                  </span>
+                </BaseField>
+                <BaseField label="图形验证码" hint="看不清可点击图片刷新">
+                  <AuthCaptcha
+                    ref="captchaRef"
+                    v-model="captchaCode"
+                    @update:captcha-id="captchaId = $event"
+                  />
+                </BaseField>
+              </template>
+
+              <template v-else>
+                <BaseField label="班级编号">
+                  <input
+                    v-model="legacyForm.class_code"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="例如 C2026001"
+                    @input="errorText = ''"
+                  />
+                </BaseField>
+                <BaseField label="学号">
+                  <input
+                    v-model="legacyForm.student_no"
+                    type="text"
+                    autocomplete="username"
+                    placeholder="班级学号"
+                    @input="errorText = ''"
+                  />
+                </BaseField>
+                <BaseField label="密码">
+                  <span class="gt-pw">
+                    <input
+                      v-model="legacyForm.password"
+                      :type="showPassword ? 'text' : 'password'"
+                      autocomplete="current-password"
+                      placeholder="登录密码"
+                      @input="errorText = ''"
+                    />
+                    <button
+                      class="gt-pw__toggle"
+                      type="button"
+                      :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                      :aria-pressed="showPassword"
+                      @click="showPassword = !showPassword"
+                    >
+                      <EyeOff v-if="showPassword" :size="15" aria-hidden="true" />
+                      <Eye v-else :size="15" aria-hidden="true" />
+                    </button>
+                  </span>
+                </BaseField>
+              </template>
             </template>
           </div>
 
@@ -267,11 +395,13 @@ onBeforeUnmount(() => window.clearTimeout(trackTimer))
           </BaseButton>
 
           <div class="gt-links">
-            <RouterLink class="login-link" to="/join">学生加入班级</RouterLink>
+            <RouterLink class="login-link" to="/register/student">学生注册</RouterLink>
             <span class="gt-links__sep" aria-hidden="true" />
             <RouterLink class="login-link" to="/register/teacher">教师注册</RouterLink>
+            <span class="gt-links__sep" aria-hidden="true" />
+            <RouterLink class="login-link" to="/join">邀请码入班</RouterLink>
           </div>
-          <p class="gt-foot">账号由班级老师统一开通，忘记密码请联系老师。</p>
+          <p class="gt-foot">支持邮箱注册；存量账号可用班级学号登录。忘记密码请联系班级老师。</p>
         </form>
       </section>
     </main>
@@ -553,8 +683,6 @@ onBeforeUnmount(() => window.clearTimeout(trackTimer))
   position: relative;
   display: block;
 }
-
-.gt-pw :deep(input),
 .gt-pw input {
   width: 100%;
   padding-right: 42px;
@@ -580,6 +708,38 @@ onBeforeUnmount(() => window.clearTimeout(trackTimer))
 .gt-pw__toggle:hover {
   background: var(--surface-alt);
   color: var(--text);
+}
+
+.gt-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line-cool);
+  border-radius: 999px;
+  background: var(--surface-cool);
+  align-self: flex-start;
+}
+
+.gt-switch button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--stage-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gt-switch button.is-on {
+  background: var(--graphite);
+  color: var(--lime);
+}
+
+.gt-switch button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-halo);
 }
 
 .gt-submit {

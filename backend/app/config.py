@@ -91,6 +91,7 @@ class Settings(BaseSettings):
     rate_limit_join: str
     rate_limit_invite_reset: str
     rate_limit_upload: str
+    rate_limit_class_create: str = "20/3600"
     password_change_max_failures: int = 5
     password_change_window_seconds: int = 900
     password_reset_student_hourly: int = 5

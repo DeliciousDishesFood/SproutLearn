@@ -6,6 +6,7 @@ import {
   BookOpen,
   ClipboardList,
   FileText,
+  GraduationCap,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -25,6 +26,7 @@ import { classesApi } from '@/api/classes'
 import { useToast } from '@/composables/useToast'
 import { useTheme } from '@/composables/useTheme'
 import { useFocusTrap } from '@/composables/useFocusTrap'
+import ClassSwitcher from '@/components/business/ClassSwitcher.vue'
 
 interface NavItem {
   label: string
@@ -41,12 +43,14 @@ const router = useRouter()
 const toast = useToast()
 const { theme, toggle: toggleTheme } = useTheme()
 const menuOpen = ref(false)
+// 移动端班级切换弹层打开时，抽屉的焦点陷阱临时让位，避免双重锁定。
+const switcherOpen = ref(false)
 const drawerPanel = ref<HTMLElement | null>(null)
 const themeLabel = computed(() => (theme.value === 'dark' ? '切换到浅色主题' : '切换到深色主题'))
 
 // 移动抽屉：与弹窗共用焦点陷阱（Escape、焦点圈定、关闭恢复、锁定滚动）。
 useFocusTrap({
-  active: () => menuOpen.value,
+  active: () => menuOpen.value && !switcherOpen.value,
   container: drawerPanel,
   onEscape: () => {
     menuOpen.value = false
@@ -102,6 +106,7 @@ const teacherManage = computed<NavItem[]>(() => [
 
 const studentNav = computed<NavItem[]>(() => [
   { label: '学习台', to: '/student', icon: LayoutDashboard },
+  { label: '课程', to: '/student/courses', icon: GraduationCap },
   { label: '试卷', to: '/student/papers', icon: FileText },
   { label: '成长', to: '/student/growth', icon: Sprout },
   { label: '我的', to: '/student/profile', icon: Users },
@@ -115,12 +120,18 @@ const mobileNav = computed<NavItem[]>(() =>
 
 const roleLabel = computed(() => (auth.isTeacher ? '教师' : '学生'))
 const initial = computed(() => auth.displayName.slice(0, 1).toUpperCase())
+/** 内容区过渡 key：学生切课程或换页都重新挂载，key 变化触发 200ms fade + 8px。 */
+const pageKey = computed(() => {
+  const scope = auth.isStudent ? `student-${auth.student?.class_id ?? 'none'}` : 'teacher'
+  return `${scope}:${route.fullPath}`
+})
 
 function isActive(item: NavItem): boolean {
   const path = route.path
   const name = String(route.name ?? '')
   if (item.label === '工作台' || item.label === '学习台') return name === 'teacher-dashboard' || path === '/student'
   if (item.label === '班级') return name === 'teacher-classes' || name === 'teacher-class-detail'
+  if (item.label === '课程') return path.startsWith('/student/courses')
   if (item.label === '知识库') return path.includes('/knowledge')
   if (item.label === '题库') return path.includes('/banks') || path.includes('/questions')
   if (item.label === '试卷') return (path.includes('/papers') || name === 'student-papers') && !path.includes('/attempts')
@@ -240,6 +251,10 @@ onMounted(() => {
         </template>
       </nav>
 
+      <div v-if="auth.isStudent" class="side-class">
+        <ClassSwitcher />
+      </div>
+
       <div class="side-user">
         <span class="avatar" :title="auth.displayName">{{ initial }}</span>
         <span class="side-user__meta">
@@ -294,6 +309,14 @@ onMounted(() => {
             </button>
           </header>
 
+          <div v-if="auth.isStudent" class="drawer-class">
+            <ClassSwitcher
+              variant="drawer"
+              @open="switcherOpen = true"
+              @close="switcherOpen = false"
+            />
+          </div>
+
           <nav class="mobile-drawer__nav">
             <button
               v-for="item in mobileNav"
@@ -327,12 +350,48 @@ onMounted(() => {
     </Teleport>
 
     <main class="main">
-      <RouterView />
+      <!-- 按 路由 + class_id 作 key：切换课程后当前页数据整体重载，避免残留旧上下文。
+           外层 Transition 让内容区以 fade + 8px 位移过渡，不做硬替换。 -->
+      <Transition name="page-swap" mode="out-in">
+        <div :key="pageKey" class="page-swap">
+          <RouterView />
+        </div>
+      </Transition>
     </main>
   </div>
 </template>
 
 <style scoped>
+/* 内容区：与 .main 同构的纵向节奏，承载路由过渡。 */
+.page-swap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.page-swap-enter-active {
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.page-swap-leave-active {
+  transition:
+    opacity var(--dur-leave) ease-in,
+    transform var(--dur-leave) ease-in;
+}
+
+.page-swap-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.page-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
 /* 移动端导航：浮层抽屉（不插入文档流，不挤压页面内容）。 */
 .mobile-drawer {
   position: fixed;
@@ -344,7 +403,7 @@ onMounted(() => {
   position: absolute;
   inset: 0;
   background: var(--overlay);
-  animation: drawer-fade 160ms ease-out;
+  animation: drawer-fade var(--dur-sheet) var(--ease-out);
 }
 
 .mobile-drawer__panel {
@@ -362,7 +421,7 @@ onMounted(() => {
   border: 1px solid var(--line);
   border-radius: 20px;
   box-shadow: var(--sheet-shadow);
-  animation: drawer-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: drawer-up var(--dur-sheet) var(--ease-sheet);
 }
 
 .mobile-drawer__head {
@@ -383,6 +442,15 @@ onMounted(() => {
 
 .mobile-drawer__nav .side-nav__item {
   min-height: 42px;
+}
+
+/* 学生班级切换器：PC 侧栏底部 / 移动抽屉顶部。 */
+.side-class {
+  margin: 0 10px 8px;
+}
+
+.drawer-class {
+  padding: 0 2px;
 }
 
 .mobile-drawer__foot {

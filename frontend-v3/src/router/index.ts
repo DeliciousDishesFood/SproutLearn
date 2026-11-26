@@ -29,10 +29,23 @@ const router = createRouter({
       meta: { role: 'public', title: '教师注册' },
     },
     {
+      path: '/register/student',
+      name: 'register-student',
+      component: () => import('@/views/auth/RegisterStudentView.vue'),
+      meta: { role: 'public', title: '学生注册' },
+    },
+    {
       path: '/join',
       name: 'join',
       component: () => import('@/views/auth/JoinClassView.vue'),
-      meta: { role: 'public', title: '加入班级' },
+      meta: { role: 'public', title: '加入课程' },
+    },
+    {
+      // 扫码入课落地页：需登录学生，未登录由守卫带回登录并回跳。
+      path: '/join/scan',
+      name: 'join-scan',
+      component: () => import('@/views/student/ScanJoinView.vue'),
+      meta: { role: 'any', title: '扫码加入课程' },
     },
     {
       // 强制改密独立于业务外壳，避免从侧栏绕过。
@@ -40,6 +53,13 @@ const router = createRouter({
       name: 'account-change-password',
       component: () => import('@/views/auth/ForcePasswordChangeView.vue'),
       meta: { role: 'any', title: '修改密码' },
+    },
+    {
+      // 必绑邮箱拦截页：G2（40306）唯一通道。
+      path: '/account/bind-email',
+      name: 'account-bind-email',
+      component: () => import('@/views/auth/BindEmailView.vue'),
+      meta: { role: 'any', title: '绑定邮箱' },
     },
     {
       path: '/',
@@ -162,6 +182,20 @@ const router = createRouter({
       ],
     },
     {
+      // 未入班空状态：独立于工作台外壳（班级上下文接口会 40916）。学生端呈现为「课程」。
+      path: '/student/no-class',
+      name: 'student-no-class',
+      component: () => import('@/views/student/StudentNoClassView.vue'),
+      meta: { role: 'student', title: '加入课程' },
+    },
+    {
+      // 登录后入课（邀请码 / 扫码指引）：独立于工作台外壳。
+      path: '/student/join',
+      name: 'student-join',
+      component: () => import('@/views/student/JoinByCodeView.vue'),
+      meta: { role: 'student', title: '加入课程' },
+    },
+    {
       // 作答页独立于工作台外壳，进入聚焦模式（隐藏侧栏与导航）。
       path: '/student/attempts/:attemptId(\\d+)',
       name: 'student-attempt',
@@ -178,6 +212,25 @@ const router = createRouter({
           name: 'student-home',
           component: () => import('@/views/student/HomeView.vue'),
           meta: { title: '学习台' },
+        },
+        {
+          // 学生端「课程」= 教师端「班级」的呈现层映射，底层仍 class_id。
+          path: 'courses',
+          name: 'student-courses',
+          component: () => import('@/views/student/CoursesView.vue'),
+          meta: { title: '我的课程' },
+        },
+        {
+          path: 'courses/:classId(\\d+)',
+          name: 'student-course-detail',
+          component: () => import('@/views/student/CourseDetailView.vue'),
+          meta: { title: '课程详情' },
+        },
+        {
+          path: 'courses/:classId(\\d+)/homework',
+          name: 'student-course-homework',
+          component: () => import('@/views/student/CourseHomeworkView.vue'),
+          meta: { title: '课程作业' },
         },
         {
           path: 'papers',
@@ -251,8 +304,27 @@ router.beforeEach(async (to) => {
   if (auth.user?.must_change_password && to.name !== 'account-change-password') {
     return { path: '/account/change-password', query: { forced: '1' } }
   }
+  // 后端要求绑定邮箱时（40306）只放行绑定页；绑定页自身不再拦截。
+  if (auth.user?.must_bind_email && to.name !== 'account-bind-email') {
+    const redirect =
+      to.fullPath && to.fullPath !== '/' && !to.fullPath.startsWith('/account/bind-email')
+        ? to.fullPath
+        : undefined
+    return redirect ? { path: '/account/bind-email', query: { redirect } } : { path: '/account/bind-email' }
+  }
   if (to.meta.role === 'teacher' && !auth.isTeacher) return { path: '/student' }
   if (to.meta.role === 'student' && !auth.isStudent) return { path: '/teacher' }
+
+  // 学生未入班：班级上下文接口统一 40916，只放行入班相关页面。
+  const classFreeRoutes = ['student-no-class', 'student-join']
+  if (
+    auth.isStudent &&
+    !auth.student?.class_id &&
+    to.meta.role === 'student' &&
+    !classFreeRoutes.includes(String(to.name))
+  ) {
+    return { path: '/student/no-class' }
+  }
   return true
 })
 

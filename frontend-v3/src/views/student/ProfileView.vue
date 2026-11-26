@@ -122,12 +122,12 @@ onBeforeUnmount(stopTimer)
           <div class="settings-profile__meta">
             <p class="strong">{{ auth.displayName }}</p>
             <p class="small text-3">
-              {{ student?.class_name ?? '我的班级' }} · 学号 {{ student?.student_no ?? '—' }}
+              {{ student?.class_name ?? '我的课程' }} · 学号 {{ student?.student_no ?? '—' }}
             </p>
           </div>
         </div>
         <div class="kv">
-          <span>班级编号：<b class="mono">{{ student?.class_code ?? '—' }}</b></span>
+          <span>课程编号：<b class="mono">{{ student?.class_code ?? '—' }}</b></span>
           <span>等级：<b>Lv.{{ student?.level ?? 1 }}</b></span>
           <span>累计经验：<b>{{ student?.xp_total ?? 0 }} XP</b></span>
         </div>
@@ -145,13 +145,13 @@ onBeforeUnmount(stopTimer)
       </header>
 
       <template v-if="student?.qq_bound">
-        <p class="notice notice--lime">QQ 已绑定，可在班级群里私聊机器人查询作业与成绩。</p>
+        <p class="notice notice--lime">QQ 已绑定，可在课程群里私聊机器人查询作业与成绩。</p>
         <BaseButton variant="danger" :loading="unbinding" @click="unbind">解绑 QQ</BaseButton>
       </template>
 
       <template v-else>
         <p class="notice">
-          生成 8 位绑定码后，在班级 QQ 群里私聊机器人发送该码即可完成绑定。绑定码一次性有效，重复生成旧码失效。
+          生成 8 位绑定码后，在课程 QQ 群里私聊机器人发送该码即可完成绑定。绑定码一次性有效，重复生成旧码失效。
         </p>
         <div class="row row--wrap">
           <BaseButton variant="primary" :loading="generating" @click="generate">生成绑定码</BaseButton>

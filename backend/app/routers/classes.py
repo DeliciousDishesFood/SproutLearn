@@ -28,7 +28,8 @@ def create_class(
 ):
     """API-05 创建班级：class_code + 首个 invite_code 同事务生成。"""
     rate_limit.enforce(
-        cache_keys.rate_login_key(client_ip(request)), _settings.rate_limit_login
+        cache_keys.rate_class_create_key(current.user_id),
+        _settings.rate_limit_class_create,
     )
     return success(class_service.create_class(db, current, payload))
 

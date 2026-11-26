@@ -6,13 +6,17 @@ import { STORAGE_KEYS } from '@/utils/constants'
 import type {
   AuthResult,
   AuthUser,
+  EmailBindPayload,
+  EmailRebindPayload,
   LoginPayload,
   StudentJoinPayload,
+  StudentRegisterPayload,
   StudentUser,
   TeacherRegisterPayload,
   TeacherUser,
 } from '@/api/contract'
 import { classesApi } from '@/api/classes'
+import { enrollmentsApi } from '@/api/enrollments'
 
 function readStoredUser(): AuthUser | null {
   const raw = localStorage.getItem(STORAGE_KEYS.user)
@@ -80,6 +84,50 @@ export const useAuthStore = defineStore('auth', () => {
     return fetchMe()
   }
 
+  /** 学生邮箱注册：注册成功即登录，此时尚未入班（class_id 为 null）。 */
+  async function registerStudent(payload: StudentRegisterPayload): Promise<AuthUser> {
+    const result = await authApi.registerStudent(payload)
+    setSession(result)
+    return fetchMe()
+  }
+
+  /** 存量账号绑定邮箱：成功后刷新 /auth/me，解除 must_bind_email。 */
+  async function bindEmail(payload: EmailBindPayload): Promise<AuthUser> {
+    const result = await authApi.bindEmail(payload)
+    user.value = result.user
+    sessionVerified.value = true
+    persist()
+    return fetchMe()
+  }
+
+  /** 换绑邮箱：后端重签 token，旧 token 立即失效；必须用新 token 覆盖。 */
+  async function rebindEmail(payload: EmailRebindPayload): Promise<AuthUser> {
+    const result = await authApi.rebindEmail(payload)
+    token.value = result.token
+    user.value = result.user
+    sessionVerified.value = false
+    persist()
+    return fetchMe()
+  }
+
+  /**
+   * 切换激活班级：后端只更新会话里的 class_id，不重签 JWT。
+   * 因此必须重拉 /auth/me，让前端 user.class_id 与权威值一致。
+   */
+  async function switchClass(classId: number): Promise<AuthUser> {
+    await enrollmentsApi.activate(classId)
+    sessionVerified.value = false
+    return fetchMe()
+  }
+
+  /** 退班：返回服务端改选后的激活班级（可能为 null）。 */
+  async function leaveClass(enrollmentId: number): Promise<number | null> {
+    const result = await enrollmentsApi.leave(enrollmentId)
+    sessionVerified.value = false
+    await fetchMe()
+    return result.active_class_id
+  }
+
   async function joinClass(payload: StudentJoinPayload): Promise<AuthUser> {
     const result = await classesApi.join(payload)
     token.value = result.token
@@ -122,6 +170,11 @@ export const useAuthStore = defineStore('auth', () => {
     fetchMe,
     login,
     registerTeacher,
+    registerStudent,
+    bindEmail,
+    rebindEmail,
+    switchClass,
+    leaveClass,
     joinClass,
     clear,
     logout,

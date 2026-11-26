@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.config import get_settings
 from app.utils.time import now_naive
@@ -17,9 +18,13 @@ def _validate_due_at(value: datetime | None) -> datetime | None:
     base = now_naive()
     threshold = base + timedelta(minutes=get_settings().due_at_min_buffer_minutes)
     if value < base:
-        raise ValueError("截止时间不能早于当前时间")
+        raise PydanticCustomError(
+            "due_at_invalid", "截止时间不合法", {"reason": "past"}
+        )
     if value < threshold:
-        raise ValueError("截止时间需晚于当前至少 10 分钟")
+        raise PydanticCustomError(
+            "due_at_invalid", "截止时间不合法", {"reason": "buffer"}
+        )
     return value
 
 

@@ -1,0 +1,110 @@
+{
+  "shots": [
+    {
+      "name": "dashboard-1440",
+      "url": "http://127.0.0.1:5175/teacher"
+    },
+    {
+      "name": "questions-import-ai-1440",
+      "url": "http://127.0.0.1:5175/teacher/classes/501/questions"
+    },
+    {
+      "name": "dashboard-375",
+      "url": "http://127.0.0.1:5175/teacher"
+    },
+    {
+      "name": "questions-375",
+      "url": "http://127.0.0.1:5175/teacher/classes/501/questions"
+    },
+    {
+      "name": "attempt-save-failed-1440",
+      "url": "http://127.0.0.1:5175/student/attempts/802"
+    },
+    {
+      "name": "attempt-save-retried-1440",
+      "url": "http://127.0.0.1:5175/student/attempts/802"
+    },
+    {
+      "name": "attempt-submit-confirm-1440",
+      "url": "http://127.0.0.1:5175/student/attempts/802"
+    },
+    {
+      "name": "attempt-375",
+      "url": "http://127.0.0.1:5175/student/attempts/802"
+    },
+    {
+      "name": "result-explain-503-1440",
+      "url": "http://127.0.0.1:5175/student/attempts/802/result"
+    },
+    {
+      "name": "result-explain-regenerated-1440",
+      "url": "http://127.0.0.1:5175/student/attempts/802/result"
+    }
+  ],
+  "errors": [
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:5175/student/attempts/802",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable) @ http://127.0.0.1:5175/student/attempts/802/result"
+  ],
+  "checks": {
+    "sessionMeCalls": 1,
+    "sessionMeCallsOk": true,
+    "heatWeeks": 52,
+    "heatZeroWeeksOk": true,
+    "statsSingleRow": 4,
+    "typewriterHasText": true,
+    "workbenchNoReviewCard": true,
+    "headerNoGradeLink": true,
+    "fourthStatIsClassSize": true,
+    "aiIsDefaultTab": "AI 智能识别",
+    "aiDefaultOk": true,
+    "tabsAria": {
+      "controls": "import-tab-panel",
+      "selected": "true",
+      "panelRole": "tabpanel",
+      "labelledby": "import-tabs-tab-ai",
+      "tabIndex": "0"
+    },
+    "focusInsideModal": true,
+    "trapWraps": true,
+    "escapeCloses": true,
+    "escapeRestoresFocus": true,
+    "selectActiveDescendant": "select-ji03vd-opt-0",
+    "selectOptionIds": true,
+    "selectMoved": true,
+    "selectHomeSkipsDisabled": true,
+    "selectEscapeFocus": true,
+    "selectEscapeCloses": true,
+    "mobileStatsColumns": 1,
+    "mobileStatsSingle": true,
+    "mobileNoOverflow": true,
+    "mobileBtnHit": 44,
+    "mobileBtnHitOk": true,
+    "mobileHeatScrollable": {
+      "scroll": true,
+      "pageOverflow": false
+    },
+    "questionSecondaryHidden": true,
+    "questionScrollHint": true,
+    "questionNoOverflow": true,
+    "nativeInputs": {
+      "count": 4,
+      "types": [
+        "radio"
+      ],
+      "focusable": true,
+      "inFieldset": true,
+      "hasLegend": true
+    },
+    "saveFailedButton": true,
+    "saveRetryOk": true,
+    "submitConfirmTone": "提交",
+    "submitHasDanger": false,
+    "swipeVisible": true,
+    "swipeIndexSynced": true,
+    "attemptNoOverflow": false,
+    "explainErrorRetry": true,
+    "explainKeepsContext": true,
+    "explainRegenerated": true
+  },
+  "notes": []
+}

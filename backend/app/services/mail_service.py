@@ -5,7 +5,7 @@ from __future__ import annotations
 import smtplib
 import ssl
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, make_msgid
 
 from loguru import logger
 
@@ -29,7 +29,7 @@ def _mask_email(email: str) -> str:
     return f"{local[:1] or '*'}***@{domain}"
 
 
-def send_verification_code(to_email: str, code: str, purpose: str) -> None:
+def send_verification_code(to_email: str, code: str, purpose: str) -> str:
     settings = get_settings()
     user = (settings.email_smtp_user or "").strip()
     password = (settings.email_smtp_password or "").strip()
@@ -44,6 +44,8 @@ def send_verification_code(to_email: str, code: str, purpose: str) -> None:
     message["Subject"] = f"青芽 SproutLearn {purpose_text}验证码"
     message["From"] = formataddr((settings.email_smtp_from_name or "青芽 SproutLearn", user))
     message["To"] = to_email
+    message_id = make_msgid(domain=host)
+    message["Message-ID"] = message_id
     message.set_content(
         f"你的{purpose_text}验证码是：{code}\n\n"
         "验证码 10 分钟内有效，仅可使用一次。\n"
@@ -74,3 +76,4 @@ def send_verification_code(to_email: str, code: str, purpose: str) -> None:
                 server.quit()
             except Exception:  # noqa: BLE001 - 清理连接失败不影响已发送结果
                 pass
+    return message_id

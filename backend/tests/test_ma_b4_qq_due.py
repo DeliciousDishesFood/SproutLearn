@@ -10,6 +10,7 @@ from sqlalchemy import text
 from app.models.class_ import Class
 from app.models.class_bot_config import ClassBotConfig
 from app.models.class_enrollment import ClassEnrollment
+from app.models.attempt import Attempt
 from app.models.paper import Paper
 from app.models.qq_binding import QqBinding
 from app.models.student import Student
@@ -83,7 +84,33 @@ def test_qq_group_context_c2c_switch_and_no_binding(client, teacher_token, klass
     second = create_class(client, teacher_token, "B4第二班")
     with client.testing_session() as db:
         teacher_id = db.execute(text("SELECT id FROM teacher LIMIT 1")).scalar()
-    _student_with_binding(client, klass["id"], second["id"], teacher_id)
+    student_id = _student_with_binding(client, klass["id"], second["id"], teacher_id)
+    with client.testing_session() as db:
+        for cid in (klass["id"], second["id"]):
+            score_paper = Paper(
+                class_id=cid,
+                title=f"B4成绩-{cid}",
+                mode="fixed",
+                kind="practice",
+                status="published",
+                question_count=1,
+                total_score=1,
+                created_by=teacher_id,
+                published_at=now_naive(),
+            )
+            db.add(score_paper)
+            db.flush()
+            db.add(
+                Attempt(
+                    paper_id=score_paper.id,
+                    class_id=cid,
+                    student_id=student_id,
+                    status="graded",
+                    total_score=1,
+                    full_score=1,
+                )
+            )
+        db.commit()
 
     with client.testing_session() as db:
         a = handler.handle_event(db, _event("作业", group="b4-group-a"))
@@ -106,6 +133,12 @@ def test_qq_group_context_c2c_switch_and_no_binding(client, teacher_token, klass
         assert switch and second["class_name"] in switch["content"]
         private_b = handler.handle_event(db, _event("作业"))
         assert private_b and "B4作业-2" in private_b["content"]
+        group_score_a = handler.handle_event(db, _event("成绩", group="b4-group-a"))
+        assert group_score_a and "B4成绩-1" in group_score_a["content"]
+        group_score_b = handler.handle_event(db, _event("成绩", group="b4-group-b"))
+        assert group_score_b and "B4成绩-2" in group_score_b["content"]
+        private_score_b = handler.handle_event(db, _event("成绩"))
+        assert private_score_b and "B4成绩-2" in private_score_b["content"]
 
         # 归档班：群/私聊均明确拒绝，不返回该班作业
         klass_row = db.get(Class, klass["id"])
@@ -194,7 +227,7 @@ def test_due_at_validation_and_due_at_utc(client, teacher_token, klass):
     )
     assert too_soon.status_code == 400
     assert too_soon.json()["code"] == 40004
-    assert too_soon.json()["data"]["reason"] in ("too_soon", "buffer")
+    assert too_soon.json()["data"]["reason"] == "buffer"
 
     past = client.post(
         f"/api/v1/classes/{klass['id']}/papers",
@@ -208,7 +241,7 @@ def test_due_at_validation_and_due_at_utc(client, teacher_token, klass):
     )
     assert past.status_code == 400
     assert past.json()["code"] == 40004
-    assert past.json()["data"]["reason"] in ("past", "too_soon")
+    assert past.json()["data"]["reason"] == "past"
 
     valid = client.post(
         f"/api/v1/classes/{klass['id']}/papers",
@@ -304,4 +337,23 @@ def test_due_at_shrink_after_attempt_is_rejected(client, teacher_token, klass, s
     )
     assert shortened.status_code == 400
     assert shortened.json()["code"] == 40004
-    assert shortened.json()["data"]["reason"] in ("shrink_forbidden", "shrink_after_attempts")
+    assert shortened.json()["data"]["reason"] == "shrink_after_attempts"
+
+
+def test_class_create_uses_independent_rate_bucket(client, teacher_token):
+    from tests.conftest import create_class
+
+    before = {
+        key: client.fake_redis.zcard(key)
+        for key in client.fake_redis.keys("rate:login:*")
+    }
+    for i in range(3):
+        created = create_class(client, teacher_token, f"限流班{i}")
+        assert created["id"]
+    assert client.fake_redis.exists("rate:class_create:1") == 1
+    after = {
+        key: client.fake_redis.zcard(key)
+        for key in client.fake_redis.keys("rate:login:*")
+    }
+    assert after == before
+

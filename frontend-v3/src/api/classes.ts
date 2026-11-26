@@ -7,6 +7,7 @@ import type {
   ClassListItem,
   ClassListQuery,
   ClassStatusResult,
+  EnrollTokenResult,
   InviteCodeInfo,
   JoinClassResult,
   Paged,
@@ -71,6 +72,13 @@ export const classesApi = {
     return api.post<JoinClassResult>('/classes/join', payload, {
       skipGlobalError: true,
       skipAuthRedirect: true,
+    })
+  },
+
+  /** 教师签发扫码入班令牌（含二维码 SVG；渲染失败时为 null，降级展示 join_url）。 */
+  enrollToken(classId: number): Promise<EnrollTokenResult> {
+    return api.get<EnrollTokenResult>(`/classes/${classId}/enroll-token`, {
+      skipGlobalError: true,
     })
   },
 }

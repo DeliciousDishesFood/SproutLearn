@@ -35,40 +35,56 @@ export interface StudentUser {
   id: number
   role: 'student'
   name: string
-  class_id: number
-  class_code: string
-  student_no: string
-  class_name?: string
+  /** 邮箱注册后未入班时为 null；同时 class_code / student_no 也可能为 null。 */
+  class_id: number | null
+  class_code: string | null
+  student_no: string | null
+  class_name?: string | null
   level?: number
   xp_total?: number
   qq_bound?: boolean
+  /** 服务端已掩码，如 u***@example.com。 */
   email?: string | null
   email_verified?: boolean
   must_bind_email?: boolean
   must_change_password?: boolean
+  /** 当前有效入班关系数量（后端 _student_payload 下发）。 */
+  classes_count?: number
 }
 
 export type AuthUser = TeacherUser | StudentUser
 
 export interface TeacherRegisterPayload {
-  account: string
+  account?: string
   name: string
   password: string
   email?: string
   phone?: string
+  /** v1.4 邮箱注册：后端 TeacherRegisterRequest 支持双验证码（候选，非新增业务字段）。 */
+  captcha_id?: string
+  captcha_code?: string
+  email_code?: string
 }
 
 export interface TeacherLoginPayload {
   role: 'teacher'
-  account: string
+  account?: string
   password: string
+  /** v1.4 邮箱登录：邮箱登录必须带图形验证码。 */
+  email?: string
+  captcha_id?: string
+  captcha_code?: string
 }
 
 export interface StudentLoginPayload {
   role: 'student'
-  class_code: string
-  student_no: string
+  class_code?: string
+  student_no?: string
   password: string
+  /** v1.4 邮箱登录：邮箱登录必须带图形验证码。 */
+  email?: string
+  captcha_id?: string
+  captcha_code?: string
 }
 
 export type LoginPayload = TeacherLoginPayload | StudentLoginPayload
@@ -1010,6 +1026,12 @@ export interface DocDetail extends DocListItem {
 
 // ---------------- M-A B3 班级关系 ----------------
 
+/** POST /auth/email-code 响应：冷却与有效期由后端配置下发。 */
+export interface EmailCodeResult {
+  expires_in: number
+  cooldown_seconds: number
+}
+
 export interface EnrollmentItem {
   id: number
   class_id: number
@@ -1046,3 +1068,45 @@ export interface EnrollTokenResult {
   join_url: string
   qr_svg: string | null
 }
+
+/** 邀请码入班请求：登录态调用 /me/enrollments；roster_no 为班内序号（可选）。 */
+export interface EnrollByInvitePayload {
+  invite_code: string
+  roster_no?: string
+}
+
+/** 扫码入班请求：必须 confirm=true 才真正加入。 */
+export interface QrEnrollPayload {
+  token: string
+  confirm: boolean
+}
+
+/** 切换激活班级响应。 */
+export interface ActivateClassResult {
+  user: AuthUser
+  class: ClassBrief
+}
+
+/** 退班响应：active_class_id 为退班后服务端选定的新激活班级（可能为 null）。 */
+export interface LeaveClassResult {
+  left: boolean
+  active_class_id: number | null
+}
+
+/** 绑定邮箱响应：user 为最新用户信息；换绑额外返回新 token（旧 token 失效）。 */
+export interface EmailBindResult {
+  user: AuthUser
+  must_bind_email: boolean
+}
+
+export interface EmailRebindResult {
+  email: string | null
+  email_verified: boolean
+  token: string
+  user: AuthUser
+}
+
+
+// ---------------- v1.4 due_at 校验 ----------------
+
+export type DueAtReason = 'past' | 'buffer' | 'shrink_after_attempts'

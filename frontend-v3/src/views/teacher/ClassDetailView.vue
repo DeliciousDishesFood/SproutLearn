@@ -8,6 +8,8 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import StudentTable from '@/components/business/StudentTable.vue'
+import QrEnrollCard from '@/components/business/QrEnrollCard.vue'
+import GrowthPanel from '@/components/business/GrowthPanel.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { classesApi } from '@/api/classes'
@@ -313,11 +315,12 @@ onMounted(async () => {
     <div
       v-else-if="tab === 'overview'"
       id="class-tab-panel"
-      class="stack"
+      class="stack tab-panel"
       role="tabpanel"
       :aria-labelledby="`class-tabs-tab-${tab}`"
       style="padding-top: 14px"
     >
+      <GrowthPanel variant="class" :class-id="classId" />
       <div class="kv">
         <span>学生人数：<b>{{ detail?.student_count ?? 0 }}</b></span>
         <span>资料数量：<b>{{ detail?.doc_count ?? 0 }}</b></span>
@@ -382,7 +385,7 @@ onMounted(async () => {
     <div
       v-else-if="tab === 'students'"
       id="class-tab-panel"
-      class="stack"
+      class="stack tab-panel"
       role="tabpanel"
       :aria-labelledby="`class-tabs-tab-${tab}`"
       style="padding-top: 14px"
@@ -439,7 +442,7 @@ onMounted(async () => {
     <div
       v-else
       id="class-tab-panel"
-      class="stack"
+      class="stack tab-panel"
       role="tabpanel"
       :aria-labelledby="`class-tabs-tab-${tab}`"
       style="padding-top: 14px"
@@ -466,6 +469,8 @@ onMounted(async () => {
       </div>
       <p v-else class="small muted">班级已归档，邀请码不可重置；恢复班级后可继续邀请学生。</p>
       <p class="foot"><Users :size="12" aria-hidden="true" /> 已加入 {{ detail?.student_count ?? 0 }} 名学生</p>
+
+      <QrEnrollCard v-if="classId" :class-id="classId" :disabled="isArchived" />
     </div>
   </section>
 
@@ -549,6 +554,11 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* 页签切换：三个面板共用同一最小高度，切换时页面高度不跳变。 */
+.tab-panel {
+  min-height: 360px;
+}
+
 .temp-code {
   flex-wrap: wrap;
   align-items: center;

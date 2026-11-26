@@ -130,7 +130,7 @@ onMounted(async () => {
 <template>
   <header class="page-head">
     <div class="page-head__main">
-      <p class="page-head__crumb">{{ auth.student?.class_name ?? '我的班级' }} · 试卷</p>
+      <p class="page-head__crumb">{{ auth.student?.class_name ?? '我的课程' }} · 试卷</p>
       <h1>试卷</h1>
     </div>
     <div class="page-head__actions">
@@ -139,7 +139,7 @@ onMounted(async () => {
   </header>
 
   <p v-if="errorText" class="notice notice--danger">{{ errorText }}</p>
-  <p v-if="!classId" class="notice">当前账号没有班级信息，请联系老师重新加入班级。</p>
+  <p v-if="!classId" class="notice">当前账号没有课程信息，请联系老师重新加入课程。</p>
 
   <section v-else class="card">
     <header class="card__head">

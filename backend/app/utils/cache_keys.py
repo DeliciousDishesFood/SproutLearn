@@ -7,6 +7,7 @@ RATE_LOGIN_IP = "rate:login:{ip}"
 RATE_JOIN_IP = "rate:join:{ip}"
 RATE_INVITE_RESET = "rate:invite:reset:{class_id}"
 RATE_UPLOAD = "rate:upload:{teacher_id}"
+RATE_CLASS_CREATE = "rate:class_create:{teacher_id}"
 QQ_BIND_CODE = "qq:bind:code:{code}"
 QQ_BIND_STUDENT = "qq:bind:student:{student_id}"
 QQ_BIND_ATTEMPT = "qq:bind:attempt:{openid}"
@@ -62,6 +63,10 @@ def rate_invite_reset_key(class_id: int) -> str:
 
 def rate_upload_key(teacher_id: int) -> str:
     return RATE_UPLOAD.format(teacher_id=teacher_id)
+
+
+def rate_class_create_key(teacher_id: int) -> str:
+    return RATE_CLASS_CREATE.format(teacher_id=teacher_id)
 
 
 def qq_bind_code_key(code: str) -> str:
