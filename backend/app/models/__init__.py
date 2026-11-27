@@ -2,6 +2,8 @@
 
 from app.models.answer_record import AnswerRecord
 from app.models.ai_tool_call_log import AiToolCallLog
+from app.models.ai_api_key import AiApiKey
+from app.models.ai_vector_sync_job import AiVectorSyncJob
 from app.models.account_audit_log import AccountAuditLog
 from app.models.attempt import Attempt
 from app.models.base import Base
@@ -63,5 +65,7 @@ __all__ = [
     "Attempt",
     "AnswerRecord",
     "AiToolCallLog",
+    "AiApiKey",
+    "AiVectorSyncJob",
     "Review",
 ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Protocol
 
@@ -9,6 +10,9 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.services.llm.errors import LLMError
+
+_CIRCUITS: dict[str, dict[str, float]] = {}
+_CIRCUIT_LOCK = threading.Lock()
 
 
 class EmbeddingProvider(Protocol):
@@ -45,7 +49,7 @@ class ZhipuEmbeddingProvider:
                     "input": texts,
                     "dimensions": self.dimensions,
                 },
-                timeout=self._settings.llm_timeout_seconds,
+                timeout=self._settings.embedding_timeout_seconds,
             )
         except httpx.TimeoutException as exc:
             raise LLMError(LLMError.TIMEOUT, "embedding timeout") from exc
@@ -79,10 +83,38 @@ class EmbeddingClient:
         providers: list[EmbeddingProvider],
         *,
         batch_size: int = 32,
+        max_retries: int = 2,
+        breaker_threshold: int = 3,
+        breaker_cooldown_seconds: float = 60.0,
     ) -> None:
         self.providers = providers
         self.batch_size = max(1, batch_size)
+        self.max_retries = max(0, max_retries)
+        self.breaker_threshold = breaker_threshold
+        self.breaker_cooldown_seconds = breaker_cooldown_seconds
         self.degraded = False
+
+    def _breaker_open(self, name: str) -> bool:
+        with _CIRCUIT_LOCK:
+            state = _CIRCUITS.setdefault(name, {"failures": 0.0, "open_until": 0.0})
+            if state["open_until"] and time.monotonic() < state["open_until"]:
+                return True
+            if state["open_until"]:
+                state["open_until"] = 0.0
+                state["failures"] = 0.0
+            return False
+
+    def _record(self, name: str, ok: bool) -> None:
+        with _CIRCUIT_LOCK:
+            state = _CIRCUITS.setdefault(name, {"failures": 0.0, "open_until": 0.0})
+            if ok:
+                state["failures"] = 0.0
+                state["open_until"] = 0.0
+                return
+            state["failures"] += 1
+            if state["failures"] >= self.breaker_threshold:
+                state["open_until"] = time.monotonic() + self.breaker_cooldown_seconds
+                state["failures"] = 0.0
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -94,15 +126,30 @@ class EmbeddingClient:
         result: list[list[float]] = []
         last_error: LLMError | None = None
         for provider in self.providers:
-            if not provider.available():
+            if not provider.available() or self._breaker_open(provider.name):
                 self.degraded = True
                 continue
             try:
                 for batch in chunks:
-                    result.extend(provider.embed(batch))
+                    for attempt in range(self.max_retries + 1):
+                        try:
+                            result.extend(provider.embed(batch))
+                            self._record(provider.name, True)
+                            break
+                        except LLMError as exc:
+                            last_error = exc
+                            retryable = exc.category in {
+                                LLMError.TIMEOUT,
+                                LLMError.SERVER_ERROR,
+                                LLMError.RATE_LIMITED,
+                            }
+                            if not retryable or attempt >= self.max_retries:
+                                raise
+                            self.degraded = True
                 return result
             except LLMError as exc:
                 last_error = exc
+                self._record(provider.name, False)
                 self.degraded = True
                 result = []
                 continue

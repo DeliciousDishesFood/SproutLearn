@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     vector_dim: int = 1024
     vector_distance: str = "Cosine"
     vector_index_enabled: bool = False
+    embedding_max_retries: int = 2
+    embedding_timeout_seconds: float = 10.0
+    embedding_query_timeout_seconds: float = 3.0
+    embedding_breaker_threshold: int = 3
+    embedding_breaker_cooldown_seconds: float = 60.0
 
     # ---------- 上传与解析 ----------
     upload_dir: str = "/data/uploads"

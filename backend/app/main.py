@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,20 +24,9 @@ from app.utils.response import fail
 settings = get_settings()
 
 
-def create_app() -> FastAPI:
-    setup_logging()
-    # M2A：未知 LLM_CHAIN 标识在启动期直接失败（只构造，不发网络请求）
-    validate_chain(settings)
-    application = FastAPI(
-        title=settings.app_name,
-        version=settings.app_version,
-        description="青芽 SproutLearn M1/M2A/M2B 后端 API（M1 字段与契约 §7 一致）",
-    )
-
-    @application.on_event("startup")
-    def _init_vector_collection() -> None:
-        if not settings.vector_index_enabled:
-            return
+@asynccontextmanager
+async def lifespan(_application):
+    if settings.vector_index_enabled:
         try:
             from app.services.vector_service import QdrantStore
 
@@ -43,6 +34,19 @@ def create_app() -> FastAPI:
             logger.info("qdrant collection ready: {}", settings.qdrant_collection)
         except Exception as exc:  # noqa: BLE001 - 旁路初始化不阻塞 API
             logger.warning("qdrant collection init failed: {}", type(exc).__name__)
+    yield
+
+
+def create_app() -> FastAPI:
+    setup_logging()
+    # M2A：未知 LLM_CHAIN 标识在启动期直接失败（只构造，不发网络请求）
+    validate_chain(settings)
+    application = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        description="青芽 SproutLearn M1/M2A/M2B 后端 API",
+        lifespan=lifespan,
+    )
 
     application.add_middleware(
         CORSMiddleware,

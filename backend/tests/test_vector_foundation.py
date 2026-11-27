@@ -66,30 +66,40 @@ def test_upsert_and_search_class_filter():
         {"id": 1, "class_id": 95, "chunk_index": 0, "doc_name": "A", "content": "光合作用"},
         {"id": 2, "class_id": 96, "chunk_index": 0, "doc_name": "B", "content": "光合作用"},
     ]
-    assert vector_service.upsert_chunks(7, chunks, embedder=EmbeddingClient([FakeProvider()]), store=store) == 2
+    assert vector_service.upsert_chunks([chunks[0]], doc_id=7, class_id=95, subject_id=2, embedder=EmbeddingClient([FakeProvider()]), store=store) == 1
+    assert vector_service.upsert_chunks([chunks[1]], doc_id=8, class_id=96, subject_id=2, embedder=EmbeddingClient([FakeProvider()]), store=store) == 1
     hits = vector_service.search("光合作用", {"class_id": 95}, 3, embedder=EmbeddingClient([FakeProvider()]), store=store)
     assert [hit["id"] for hit in hits] == [1]
     assert hits[0]["payload"]["class_id"] == 95
     assert all(hit["payload"]["class_id"] != 96 for hit in hits)
+    payload = hits[0]["payload"]
+    assert set(payload) == {
+        "subject_id", "class_id", "knowledge_id", "doc_id",
+        "chunk_index", "source_type", "chunk_hash", "indexed_at",
+    }
+    assert "content" not in payload
 
 
 def test_ai_tool_call_log_write_and_query(client):
     with client.testing_session() as db:
         db.add(
             AiToolCallLog(
-                trace_id="trace-1",
+                subject_role="student",
+                subject_id=1,
+                entry="floating",
                 tool_name="kb.search",
-                caller_role="student",
-                caller_id=1,
-                class_id=95,
-                request_json={"q": "x"},
-                response_json={"ok": True},
+                args_digest="sha256:abc",
+                result_digest="sha256:def",
+                scope_snapshot='{"layer":"personal","class_ids":[95]}',
+                confirm_result="none",
                 status="ok",
-                latency_ms=12,
+                elapsed_ms=12,
+                request_id="req-1",
+                degraded=0,
             )
         )
         db.commit()
-        row = db.query(AiToolCallLog).filter(AiToolCallLog.trace_id == "trace-1").one()
+        row = db.query(AiToolCallLog).filter(AiToolCallLog.request_id == "req-1").one()
         assert row.tool_name == "kb.search"
-        assert row.class_id == 95
-        assert row.request_json == {"q": "x"}
+        assert row.subject_role == "student"
+        assert row.scope_snapshot == '{"layer":"personal","class_ids":[95]}'

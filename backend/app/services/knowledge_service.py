@@ -366,6 +366,6 @@ def delete_document(db: Session, current: CurrentUser, doc_id: int) -> None:
         logger.warning("删除磁盘文件失败 {}: {}", relative_path, exc)
     if get_settings().vector_index_enabled:
         try:
-            vector_service.delete_document(doc_id)
+            vector_service.delete_document(db, doc_id, class_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("向量删除失败 doc_id={} error={}", doc_id, type(exc).__name__)
