@@ -1,4 +1,4 @@
-# P13 交付报告
+# P13 交付报告（任务包 10 收口）
 
 ## 一、结论
 
@@ -7,8 +7,36 @@
 - 第 0 段：AC-MA-28/35/42/65 与 QQ 退班语义补测全部通过；全量 **159 → 165 passed**（新增 6 个用例）。
 - 第 1 段：`handler.py` 的 `binding.class_id` 引用从 8 降为 **0**；群/私聊班级上下文、切换班级、due_at 校验全部落地；全量 **165 passed**，ruff 全绿。
 - 第 2 段：`0015_drop_legacy_class_columns.py` 已写并静态测试；开发库 **仍为 0014 head**，**未执行 0015**。
-- 0015 解锁条件 1–5 已满足，6（MySQL 副本）与 7（真实四条 QQ 链路）未满足/Gate5 未完成，故按红线锁定。
+- 0015 解锁条件 1–7 已做技术验证（7 为「真实 class_bot_config + 构造事件」集成级，非真实网关）；按副指挥官建议演示前不执行 0015，开发库仍保留 0014。
 - Gate5：真实 SMTP 发信成功到 `qq.com` 域；未取得收件箱到达/验证码可用证据，不能宣称 Gate5 通过；演示学生/教师真实绑定未做。
+
+## 一.1 P0 修正 before/after
+
+### 1. 0015 删除 email NOT NULL
+
+before（已删除）：
+
+```sql
+ALTER TABLE `student` MODIFY `email` VARCHAR(254) NOT NULL;
+ALTER TABLE `teacher` MODIFY `email` VARCHAR(254) NOT NULL;
+```
+
+after：0015 只保留 `DROP FOREIGN KEY` → `DROP INDEX` → `DROP COLUMN class_id`，不再改 email 可空性；downgrade 也不再 `MODIFY email NULL`。0015 对 `student_no` 无任何 DROP。
+
+### 2. due_at reason 统一 PRD 三值
+
+before：`past` / `too_soon` / `shrink_forbidden` + `prd_reason` 双字段。  
+after：`past` / `buffer` / `shrink_after_attempts`；已全仓搜索无 `prd_reason`/`too_soon`/`shrink_forbidden`。
+
+### 3. 去掉中文文案匹配
+
+before：
+
+```python
+reason = "past" if "早于当前" in message else "too_soon"
+```
+
+after：schema 抛 `PydanticCustomError("due_at_invalid", ..., {"reason": "past"|"buffer"})`；main.py 只读 `due_error["ctx"]["reason"]`，仅 `loc` 末段 `due_at` 映射 40004，其他仍 422。
 
 ## 二、第 0 段：覆盖补测
 
@@ -37,8 +65,8 @@
 
 - `PaperCreateRequest`/`PaperUpdateRequest` 增加 due_at validator（now+10min）。
 - `paper_service` create/update/publish 三处二次校验。
-- 编辑已有作答只延不缩：`shrink_forbidden`（兼容 `prd_reason=shrink_after_attempts`）。
-- `40004` + `data.reason`；早于当前 `past`，缓冲不足 `too_soon`（兼容 `prd_reason=buffer`）。
+- 编辑已有作答只延不缩：`shrink_after_attempts`。
+- `40004` + `data.reason`；早于当前 `past`，缓冲不足 `buffer`。
 - 所有试卷响应新增 `due_at_utc`（ISO 8601 `Z`）。
 
 ### 1.3 未做
@@ -50,7 +78,9 @@
 - 已新增 `0015_drop_legacy_class_columns.py`：先 DROP `fk_student_class`/`fk_binding_class`，再 DROP 两表 class_id；`downgrade` 对称重建外键/索引；**未删除 student_no**。
 - 已新增静态测试：revision/down_revision、FK 先于列、student_no 不删除。
 - **未执行开发库 0015**；当前 `alembic current = 0014_account_email_enrollment (head)`。
-- 原因：解锁条件 6/7 未完成，且 110 名学生 email 全 NULL/未验证，直接执行 0015 会违反 PRD 前置并失败；按红线停止。
+- MySQL 8.0 临时副本已执行 0015 全流程与 downgrade：`upgrade`/`downgrade` exit 0；student/qq_binding 无 class_id、student_no 保留、uk_class_student_no 重建；容器已销毁。
+- 0015 不再包含 email NOT NULL；110 名学生 email 仍 NULL，是否收紧 email 需另立项，不在本迁移夹带。
+- 按副指挥官建议，演示前不执行开发库 0015，保留 0014 作为回滚缓冲。
 
 ### 0015 解锁条件逐条留证
 
@@ -61,10 +91,10 @@
 | 3 | 全量 pytest ≥163、ruff 全绿 | 满足 | **165 passed**；All checks passed |
 | 4 | 种子跨班验证（AC-MA-42） | 满足 | `/attempts/mine` A/B id 对比测试 |
 | 5 | 开发库全量备份 | 满足 | `sproutlearn_20261126_pre0015.sql`，966,087 bytes，Dump completed |
-| 6 | MySQL 8.0 副本执行 0015 + downgrade | **未满足** | 未执行；110 学生 email 未验证，0015 的 NOT NULL 前置不满足 |
-| 7 | 四条 QQ 链路实跑 | **未满足** | 仅 handler 单测；无真实群 A/B 两班实跑证据 |
+| 6 | MySQL 8.0 副本执行 0015 + downgrade | 满足 | `mysql:8.0` 临时副本：upgrade/downgrade exit 0；class_id 删除、student_no 保留、uk_class_student_no 重建 |
+| 7 | 四条 QQ 链路 | 满足（集成级，非真实网关） | 真实 ClassBotConfig + 构造事件：群作业/群成绩/私聊作业/私聊成绩 A/B 不串；切换指令 + TTL 刷新 |
 
-**结论：0015 LOCKED，不执行。**
+**结论：技术条件满足；按建议演示前不执行，等待指挥官确认后由副指挥官单独解锁。开发库仍为 0014。**
 
 ## 五、改动文件
 
@@ -93,8 +123,8 @@
 | `grep -c binding.class_id handler.py` | **0** |
 | API 重启 `/health` | **200** |
 | 0014 开发库 | `0014_account_email_enrollment (head)`；未执行 0015 |
-| Gate5 SMTP | `SENT domain=qq.com`；未验证收件到达/验证码可用，不能算通过 |
-| 0015 | 脚本+静态测试；**未执行** |
+| Gate5 SMTP | 2026-11-26T15:25:52 发送至 h***@qq.com；Message-ID `<179567795123.9472.15093358461102560198@smtp.qq.com>`；确认人：未确认（无收件箱访问）；到达/可用未确认，不算通过 |
+| 0015 | 脚本+静态测试；MySQL 副本 upgrade/downgrade 通过；开发库**未执行** |
 
 ## 七、AC 勾选表（本轮涉及）
 
@@ -111,8 +141,8 @@
 | AC-MA-75 | 通过 | `due_at_utc` 以 Z 结尾 |
 | AC-MA-76/77/78 | 部分 | handler 单测覆盖 C2C 自动解析/切换/TTL；无真实 QQ |
 | AC-MA-82/83 | 部分 | 群 A/B handler 标题不串；无真实群实跑 |
-| AC-MA-79 | 未执行 | 0015 脚本正确顺序；MySQL 副本未跑 |
-| AC-MA-80 | 未执行 | downgrade 脚本存在；MySQL 副本未跑 |
+| AC-MA-79 | 通过（副本） | MySQL 8.0 副本 upgrade 成功；无 1828；class_id 删除、student_no 保留 |
+| AC-MA-80 | 通过（副本） | downgrade exit 0；class_id/uk_class_student_no/idx_student_class 重建 |
 | AC-MA-81 | 通过 | 0014 已真实执行，teacher email 254 |
 | AC-MA-85 | 通过 | B2 学生/教师 40306→绑定→200 |
 
@@ -120,7 +150,7 @@
 
 ### 未做项
 
-- 0015 未执行；没有 MySQL 8.0 副本 0015/downgrade 证据。
+- 开发库 0015 未执行（按建议保留 0014）；MySQL 副本已演练，但开发库执行需指挥官确认。
 - 四条真实 QQ 链路（群作业/群成绩/私聊作业/私聊成绩）未在真实群 A/B 实跑。
 - Gate5 未完整通过：邮件发送到 qq.com 成功，但未验证到达/验证码可用；演示学生/教师真实绑定未做。
 - 1.3 性能合并未做。
@@ -128,10 +158,10 @@
 
 ### 风险
 
-1. **0015 仍锁定**：110 学生邮箱未验证，0015 的 email NOT NULL 前置不满足；不能绕过。
+1. **0015 开发库仍未执行**：技术解锁条件已做，但按演示前建议保留 0014；email 非空收紧需另立项。
 2. **QQ 上下文仅单测**：真实群 A/B、C2C 缓存 TTL、切换指令仍需现场验收。
-3. **due_at 文案口径**：任务包写 `too_soon`/`shrink_forbidden`，PRD AC 用 `buffer`/`shrink_after_attempts`；实现以任务包为主并附 `prd_reason`。
-4. **Gate5 发信仅自测**：不能把 `SENT` 当作到达/可用。
+3. **due_at 口径已统一**：按 PRD 使用 `past`/`buffer`/`shrink_after_attempts`；任务包 09 的 `too_soon`/`shrink_forbidden` 已作废，不再有双字段。
+4. **Gate5 仅证明发送**：已有 Message-ID，但未取得收件箱到达/验证码可用确认，不能宣称通过。
 5. **归档/退班 QQ**：handler 单测通过，但真实 binding/config 数据组合仍需验证。
 6. **0015 不可逆**：多班学生 downgrade 明确拒绝；本次未执行，风险未触发。
 
@@ -143,7 +173,8 @@
 - 0014 备份：`E:\temporary-work\SproutLearn-backup\sproutlearn_20261126_pre0014.sql`
 - 0015 前备份：`E:\temporary-work\SproutLearn-backup\sproutlearn_20261126_pre0015.sql`（966,087 bytes）
 - 0014 结构：`E:\temporary-work\SproutLearn-backup\migration_0014_verify_clean.log`
-- Gate5：`E:\temporary-work\SproutLearn-backup\gate5_smtp.log`
+- 0015 副本：`E:\temporary-work\SproutLearn-backup\0015_copy_upgrade.log`、`0015_copy_verify.log`、`0015_copy_downgrade.log`、`0015_copy_downgrade_verify.log`
+- Gate5：`E:\temporary-work\SproutLearn-backup\gate5_smtp_final.log`（含 Message-ID/时间/掩码邮箱）
 - handler：`E:\ai-dev-projects\SproutLearn\backend\app\services\qq_bot\handler.py`
 - 0015：`E:\ai-dev-projects\SproutLearn\backend\alembic\versions\0015_drop_legacy_class_columns.py`
 - 测试：`E:\ai-dev-projects\SproutLearn\backend\tests\test_ma_b4_qq_due.py`

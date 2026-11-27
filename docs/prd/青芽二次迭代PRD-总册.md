@@ -1,9 +1,9 @@
 # 青芽 SproutLearn · 二次迭代 PRD 总册
 
-> 状态：**契约冻结 v1.1（2026-11-25）**（双审 P0/P1 归零、勘误抽查通过；自本版起作为开发依据）
-> 版本：总册 v1.1（2026-11-25 双审返工 + 勘误批次）
-> 日期：2026-11-25
-> 事实基线：真实仓库 `E:\ai-dev-projects\SproutLearn`，`main` @ `33a6b8b`（2026-11-17）+ 2026-11-25 工作区
+> 状态：**契约冻结 v1.1（2026-11-27 冻结收尾）**（双审 P0/P1 归零、勘误抽查通过、登录唯一化与通知路径冻结；自本版起作为开发依据）
+> 版本：总册 v1.1（2026-11-25 双审返工 + 勘误批次；2026-11-27 增补 D-ITER-21/22）
+> 日期：2026-11-27
+> 事实基线：真实仓库 `E:\ai-dev-projects\SproutLearn`，`main` @ `07520b1`（2026-11-27）+ 2026-11-27 工作区
 > 上游依据：`docs/青芽二次迭代设计纪要（初稿）.md`（方向已冻结）、`docs/任务包-01-PRD总册与MA分册.md`
 > 下游分册：`docs/prd/PRD-MA-账号体系.md`（已升 v1.1），M0–M3 分册待按第 6 章顺序编写
 
@@ -97,7 +97,7 @@ M-A（账号主体 / enrollment / 会话激活班级）
 
 ### 2.1 架构决策
 
-所有决策冻结日期均为 **2026-11-25**。D-ITER-01～12 来源为设计纪要 §2；D-ITER-13～19 为双审派生、经指挥官 2026-11-25 追加冻结。
+所有决策冻结日期均为 **2026-11-25**（D-ITER-21/22 为 2026-11-27 冻结收尾增补）。D-ITER-01～12 来源为设计纪要 §2；D-ITER-13～19 为双审派生、经指挥官 2026-11-25 追加冻结；D-ITER-21/22 为统一登录与通知路径改造派生、经指挥官 2026-11-27 拍板。D-ITER-20 本轮无登记（编号保留，后续不得复用）。
 
 | 编号 | 决策项 | 冻结结论 | 影响分册 | 变更时须重验 |
 |---|---|---|---|---|
@@ -120,6 +120,8 @@ M-A（账号主体 / enrollment / 会话激活班级）
 | D-ITER-17 | 兼容入班接口删除时点（DQ-04） | `POST /classes/join` 与迁移 2 同期删除 | M-A | 兼容窗口、前端下线、验收 |
 | D-ITER-18 | `student_no` 删除时点（DQ-05） | 迁移 2 **保留影子列**，后续版本单独删除 | M-A | 迁移设计、回滚能力 |
 | D-ITER-19 | `due_at` 校验归属（DQ-06） | **并入 M-A**：创建/编辑/发布三处校验，`due_at >= now + 10min`，naive 口径 | M-A | 试卷 schema/service、错误码 40004、验收 |
+| D-ITER-21 | 登录协议唯一化 | **`POST /auth/login` 仅收邮箱 + 密码 + 图形验证码**；不接受 `role`/`class_code`/`student_no`；角色由服务端按邮箱跨 `teacher`/`student` 唯一命中判定；班级码与角色 tab 永久移除；教师旧 `account` 仅走专用入口 `/auth/teacher/login` | M-A | 登录 schema、认证路由、前端登录页、错误码 |
+| D-ITER-22 | 通知 `target_path` 归属 | **由后端按接收者角色生成**：教师 `/teacher/...`，学生 `/student/courses/{class_id}/homework?paper={paper_id}`；同一事件分别为师生生成各自路径；前端只校验站内绝对路径后 `router.push`，禁止拼接、映射或改写 | M-A/M2 | 通知生成点、契约类型、前端跳转、验收 |
 
 ### 2.2 冻结参数表
 
@@ -130,7 +132,7 @@ M-A（账号主体 / enrollment / 会话激活班级）
 | 二维码幂等 | 可重复扫描 + 确认入班 | 入班接口幂等语义 |
 | 退班数据 | 全保留，关系置 `inactive` | `class_enrollment.status = 0` |
 | 作业截止时间 | 必须晚于当前 ≥ 10 分钟 | 试卷创建/编辑/发布校验 |
-| 时间存储 | 后端 UTC 存储，前端本地时区渲染 | 全局契约 3.2 |
+| 时间存储 | 接口按 ISO 8601 带 `Z` 的 UTC 输出；数据库 S1 阶段仍存 `Asia/Shanghai` naive，前端本地时区渲染 | 全局契约 3.2 |
 | SVG 验证码 | 一次性、TTL 5 分钟、验后即焚 | `captcha_service` |
 | 邮箱验证码 | 6 位、TTL 10 分钟 | `email_code_service` |
 | 邮箱验证码发送冷却 | 60 秒 | 同邮箱 |
@@ -141,6 +143,10 @@ M-A（账号主体 / enrollment / 会话激活班级）
 | QQ 私聊激活班级缓存 | 7 天（604800 秒） | `qq:active_class:{openid}` |
 | 兼容入班接口 | 迁移 2 同期删除 | D-ITER-17 |
 | `student_no` 影子列 | 迁移 2 保留，后续版本删除 | D-ITER-18 |
+| 登录协议 | 唯一入口：邮箱 + 密码 + 图形验证码；角色服务端判定 | D-ITER-21 |
+| 教师旧账号入口 | 仅 `/auth/teacher/login`（account + password），不对学生暴露 | D-ITER-21 |
+| 班级码登录 | 永久移除，无兼容开关/隐藏分支 | D-ITER-21 |
+| 通知 `target_path` | 后端按接收者角色生成；前端不改写 | D-ITER-22 |
 
 ### 2.3 决策变更流程
 
@@ -660,7 +666,7 @@ meta → (thinking | tool_call → tool_result | delta)* → (done | error)
 
 ## 7. 事实基线与待核实项
 
-### 7.1 已核实事实（2026-11-25 工作区实测）
+### 7.1 已核实事实（2026-11-27 工作区实测）
 
 | 事实 | 证据 |
 |---|---|
@@ -677,7 +683,9 @@ meta → (thinking | tool_call → tool_result | delta)* → (done | error)
 | 无 SVG 验证码模块、无邮件 service、Settings 未接 SMTP 字段 | 全仓检索 `captcha` / `smtp` / `EMAIL_SMTP` 均无业务代码命中；`backend/app/config.py` 无对应字段 |
 | 既有 SSE 消费范式 | `frontend-v3/src/api/questions.ts:56-112` |
 | 迁移头为 `0013_announcement_notice` | `backend/alembic/versions/0013_announcement_notice.py:10` |
-| 测试现状：25 个测试文件、126 个测试函数 | `backend/tests/` 实测；历史口头记录的历史通过数**无出处，已删除**；待全量 pytest 实测后以实测数替换 |
+| 统一登录协议 | `/auth/login` 仅 `email/password/captcha_id/captcha_code`（`extra="forbid"`）；`/auth/student/login` 404；教师旧账号保留 `/auth/teacher/login` | `backend/app/schemas/auth.py:123`、`backend/app/routers/auth.py:41,50`；`test_login_unified.py` |
+| 存量影响面 | `student.email IS NULL OR email_verified = 0` = **109**；`email IS NULL` 者统一入口不可登录，属已知取舍 | `docs/派工-统一登录与通知路径-P13.md`；M-A §9.2 |
+| 测试现状：33 个测试文件、159 个测试函数；2026-11-27 全量 pytest **173 passed**、ruff 全绿；前端 e2e **16/16** | `backend/tests/` 实测；`docs/派工-统一登录与通知路径-P13.md`（2026-11-27） |
 | 统一响应含 `timestamp` 字段 | `backend/app/utils/response.py:20-39` |
 
 ### 7.2 待核实项
@@ -707,7 +715,9 @@ meta → (thinking | tool_call → tool_result | delta)* → (done | error)
 | v1.1 | 2026-11-25 | A-U1 | 删除无出处的历史通过数，改为「待全量 pytest 实测替换」 |
 | v1.1 | 2026-11-25 | A-U2 | V-03/V-06 改为迁移前强制闸门，指向 M-A §3.5 |
 | v1.1 | 2026-11-25 | 勘误 | 2026-11-25 勘误批次（R-01/R-02/R-03/40915 标注）仅在 M-A 分册落笔，本册无内容变更；M-A AC 总数 81→84 |
-| v1.1 | 2026-11-25 | 自洽 | 决策 12→19；里程碑仍 5 个；总册状态仍「契约冻结候选」 |
+| v1.1 | 2026-11-27 | D-ITER-21 | §2.1 增登录协议唯一化；§2.2 增登录协议/教师旧账号入口/班级码移除参数；M-A §1.1、§4.5 同步 |
+| v1.1 | 2026-11-27 | D-ITER-22 | §2.1 增通知 `target_path` 归属；§2.2 增「后端按角色生成、前端不改写」参数；M-A AC-MA-89 覆盖 |
+| v1.1 | 2026-11-27 | 收尾 | M-A 接口 20→21、AC 85→89；「109 名未绑定学生不可登录」为已知取舍，登记于 M-A §9.2（空邮箱彻底不可登录，未验证受 G2 限制）；总册状态改「契约冻结 v1.1」 |
 
 ---
 

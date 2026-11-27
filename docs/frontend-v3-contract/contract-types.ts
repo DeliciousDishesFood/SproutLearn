@@ -61,26 +61,13 @@ export interface TeacherRegisterPayload {
   phone?: string
 }
 
-export interface TeacherLoginPayload {
-  role: 'teacher'
-  account?: string
-  email?: string
+/** 统一邮箱登录（D-ITER-21）：角色由后端按邮箱唯一命中判定，前端不猜角色。 */
+export interface LoginPayload {
+  email: string
   password: string
-  captcha_id?: string
-  captcha_code?: string
+  captcha_id: string
+  captcha_code: string
 }
-
-export interface StudentLoginPayload {
-  role: 'student'
-  class_code?: string
-  student_no?: string
-  email?: string
-  password: string
-  captcha_id?: string
-  captcha_code?: string
-}
-
-export type LoginPayload = TeacherLoginPayload | StudentLoginPayload
 
 export interface AuthResult {
   token: string

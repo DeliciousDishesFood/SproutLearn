@@ -1,10 +1,10 @@
 # 青芽 SproutLearn · M-A 账号体系分册
 
-> 状态：**契约冻结 v1.1（2026-11-25）**（双审 P0/P1 归零、勘误抽查通过；自本版起作为 M-A 开发依据）
-> 版本：M-A v1.1（2026-11-25 双审返工 + 勘误批次，85 条 AC）
-> 日期：2026-11-25
+> 状态：**契约冻结 v1.1（2026-11-27 冻结收尾）**（双审 P0/P1 归零、勘误抽查通过、统一登录与通知路径已登记；自本版起作为 M-A 开发依据）
+> 版本：M-A v1.1（2026-11-27 冻结收尾：D-ITER-21/22 登记，89 条 AC）
+> 日期：2026-11-27（v1.1 冻结收尾）
 > 上游：`docs/prd/青芽二次迭代PRD-总册.md`、`docs/青芽二次迭代设计纪要（初稿）.md`
-> 事实基线：`E:\ai-dev-projects\SproutLearn`，`main` @ `33a6b8b` + 2026-11-25 工作区
+> 事实基线：`E:\ai-dev-projects\SproutLearn`，`main` @ `07520b1` + 2026-11-27 工作区
 
 ---
 
@@ -37,14 +37,17 @@
 
 | 角色 | 主体表 | 锚点 | 登录入口（M-A） | 登录入口（后续） |
 |---|---|---|---|---|
-| 学生 | `student` | `email`（唯一、必填、已验证） | 邮箱 + 密码 | `login_alias` 自动识别；手机号远期 |
-| 教师 | `teacher` | `email`（唯一、必填、已验证） | 邮箱 + 密码；`account` 作为兼容别名 | `account` / 手机号作为别名 |
+| 学生 | `student` | `email`（唯一、必填、已验证） | **仅** `POST /auth/login`：邮箱 + 密码 + 图形验证码 | `login_alias` 自动识别；手机号远期 |
+| 教师 | `teacher` | `email`（唯一、必填、已验证） | 主入口同上；旧账号另走 `POST /auth/teacher/login`：`account` + 密码（教师专用，无图形码） | `account` / 手机号作为别名 |
 
 规则：
 
-1. 业务、权限、MCP scope、悬浮球学情统计全部以 `student.id` / `teacher.id` 为基准；
-2. 邮箱只用于登录识别与找回，不作为对外展示；
-3. `account`（教师）与 `student_no`（学生，存量）不再承担主体标识职责。
+1. **登录协议唯一（D-ITER-21）**：公开登录页只有一个表单，提交邮箱 + 密码 + 图形验证码；不传 `role`，角色由服务端按邮箱在 `teacher` / `student` 两表唯一命中判定；
+2. 班级码（`class.class_code`）与班内学号（`student.student_no`）**永久退出登录协议**，不得以兼容开关、隐藏入口或后端回退分支恢复；
+3. `POST /auth/student/login` 已删除（404）；教师旧账号入口只服务教师，不与学生入口共用 payload；
+4. 业务、权限、MCP scope、悬浮球学情统计全部以 `student.id` / `teacher.id` 为基准；
+5. 邮箱只用于登录识别与找回，不作为对外展示；
+6. `account`（教师）与 `student_no`（学生，存量）不再承担主体标识职责。
 
 ### 1.2 `student` 字段设计
 
@@ -93,7 +96,7 @@
 |---|---|---|
 | `teacher.account` | 唯一登录标识 | 登录**别名**；邮箱绑定后仍可登录，但注册/找回以邮箱为准 |
 | `student.student_no` | 班内唯一登录标识 | 降级为兼容影子列；登录标识改为邮箱；班内序号迁移到 `class_enrollment.roster_no` |
-| `class.class_code` | 学生登录必填 | 不再参与登录；仅作为班级展示与教师识别 |
+| `class.class_code` | 学生登录必填 | **已退出登录协议**；仅作为班级展示与教师识别 |
 | `class_invite.code` | 注册即入班 | 仅作为入班凭证，不再创建账号 |
 
 ### 1.5 跨角色邮箱唯一性（已冻结 2026-11-25）
@@ -417,7 +420,6 @@ SELECT COUNT(*) FROM class_enrollment e
 | `class_service.join_class` | 创建 `Student(class_id=...)` | 同时插入 enrollment，`source='invite_code'` |
 | `class_service.set_student_status` | 改 `student.status` | 改为改 enrollment.status；账号级停用另设入口（M-A 不开放） |
 | `class_service.archive_class` | 批量递增 `auth_version` | 取消批量递增，改请求级检查（§7） |
-| `auth_service._login_student` | 按 class_code 查学生 | 保留旧路径，成功后就 enrollment 校验 |
 
 ### 3.4 教师邮箱预检
 
@@ -580,42 +582,20 @@ alembic upgrade head
 
 规则：
 
-- `account` 由服务端自动生成并等于邮箱（小写），不再接受客户端传入；
+- 新流程：`account` 由服务端自动生成并等于邮箱（小写），不接受客户端传入；
 - `email_verified = 1`（邮箱码已验证），`email_verified_at = now`；
 - 教师注册成功后不自动创建班级，跳转教师工作台空状态；
-- 存量兼容：旧客户端若仍传 `account`，服务端忽略该字段，避免同一教师出现两个别名。
+- 存量兼容：仅当请求完全没有 `captcha_id`/`email_code` 且带 `account` 时，走历史教师账号注册路径（邮箱可空、不验证）；该路径只服务教师，不得复制到学生侧，也不构成登录协议分支。
 
 ### 4.5 登录
 
-#### API-MA-04 `POST /auth/login`（改造现有接口）
+#### API-MA-04 `POST /auth/login`（统一邮箱登录）
 
-请求体为联合结构，按字段是否存在分流：
+唯一请求体（`extra="forbid"`，多余字段一律拒绝）：
 
 ```json
 {
-  "role": "student",
   "email": "user@example.com",
-  "password": "********",
-  "captcha_id": "uuid",
-  "captcha_code": "AB3D"
-}
-```
-
-```json
-{
-  "role": "student",
-  "class_code": "C2026001",
-  "student_no": "20260001",
-  "password": "********",
-  "captcha_id": "uuid",
-  "captcha_code": "AB3D"
-}
-```
-
-```json
-{
-  "role": "teacher",
-  "email": "teacher@example.com",
   "password": "********",
   "captcha_id": "uuid",
   "captcha_code": "AB3D"
@@ -625,19 +605,36 @@ alembic upgrade head
 | 项 | 内容 |
 |---|---|
 | 鉴权 | 公开 |
-| 限流 | `rate:login:{ip}` + 失败计数 `login:fail:{identifier}` |
-| 分流规则 | 学生：有 `email` 走全局登录，否则必须 `class_code + student_no` 走兼容登录；教师：有 `email` 走邮箱，否则 `account` 走别名登录 |
-| 响应 | `{ "token", "must_change_password": bool, "must_bind_email": bool, "user": { ... } }` |
-| 错误 | `40002` 验证码错误；`40103` 账号或密码错误；`40304` 账号停用；`40305` 班级归档（仅兼容登录）；`42901` 失败次数超限 |
+| 限流 | IP：`rate:login:{ip}`；同邮箱失败计数：`login:fail:{email}`，超阈值 → `42901` |
+| 响应 | `{ "token", "role": "student" \| "teacher", "must_change_password", "must_bind_email", "user": { ... } }` |
+| 错误 | `40002` 验证码错误；`40001` 缺字段或携带已废弃字段；`40103` 账号或密码错误（含未知邮箱、账号停用）；`42901` 失败次数超限 |
 
 规则：
 
-1. `must_bind_email = true` 的条件：学生走兼容登录且 `email IS NULL OR email_verified = 0`；教师走别名登录且邮箱未验证；
-2. `must_bind_email = true` 时仍签发 token，但除白名单接口外一律返回 `40306 EMAIL_BIND_REQUIRED`（§7.3）；
-3. 学生邮箱登录后，若存在 active enrollment 且有激活班级，直接沿用；若从未选班，`class_id = NULL`，前端展示班级选择/空状态；
-4. 兼容登录成功后，除签发 token 外不改任何数据；绑定动作在 `/auth/email/bind` 完成；
-5. 失败计数键：邮箱登录用 `login:fail:{email}`；兼容登录用 `login:fail:{class_code}:{student_no}`；教师别名为 `login:fail:{account}`；
-6. 教师以 `email` 字段登录时，先查 `teacher.email`，未命中再查 `teacher.account`（兼容存量教师把邮箱直接作为 `account` 注册的情况）；两者都未命中按 `40103` 处理，不区分「邮箱不存在」与「密码错误」。
+1. **不接受 `role`**（D-ITER-21）：角色完全由服务端判定，客户端传 `role` 视为多余字段 → 422、`code=40001`；
+2. 角色判定：邮箱 `strip().lower()` 后按 `teacher` → `student` 顺序唯一命中（DQ-01 保证全局唯一）；两表均未命中时执行一次等价密码哈希消耗并记失败，统一返回 `40103`，不得暴露"该邮箱不存在/属于哪类角色"；
+3. **班级码登录已移除**：`class_code` + `student_no`、`account` 等旧字段一律 `40001`；`POST /auth/student/login` 已删除 → 404；不得保留隐藏回退分支；
+4. 账号停用（`status != 1`）在登录阶段同样返回 `40103`，防止枚举；已建立会话的停用主体由 `get_current_user` 返回 `40304`；
+5. `must_bind_email = true` 的条件：主体 `email_verified = 0`（含邮箱已填但未验证、教师旧账号）；仍签发 token，但除 G2 白名单外一律返回 `40306`（§7.3）；
+6. 学生登录成功：若存在 active enrollment，取最早加入的 active 班级写入会话 `class_id`；无班级则 `class_id = NULL`，前端进入空状态/班级选择；`email IS NULL` 的存量学生无法命中主体，只能走批量绑定专项（§9.2）；
+7. 登录成功更新 `last_login_at`；学生按现有规则应用登录成长值；失败计数键统一为 `login:fail:{email}`，成功后清除。
+
+#### API-MA-21 `POST /auth/teacher/login`（教师专用旧账号入口）
+
+| 项 | 内容 |
+|---|---|
+| 鉴权 | 公开 |
+| 限流 | IP：`rate:login:{ip}`；同账号失败计数：`login:fail:{account}`，超阈值 → `42901` |
+| 请求 | `{ "account": "...", "password": "..." }`，`account` 仅匹配 `teacher.account` |
+| 响应 | 与 API-MA-04 同构，`role` 恒为 `"teacher"` |
+| 错误 | `40001`、`40103`、`42901` |
+
+规则：
+
+- 仅服务 `account` 与邮箱不一致的存量教师；前端不得在学生登录页暴露该入口，也不得按邮箱前缀/域名猜测角色后自动切换；
+- 学生主体即使构造 `account` 相同也不得命中；未命中与密码错误统一 `40103`；
+- 该入口不接收图形验证码（历史教师账号协议），依赖 IP 限流 + 失败锁定；绑定邮箱后应引导改用 API-MA-04；
+- 不得新增任何学生等价的 `account`/班级码入口。
 
 ### 4.6 密码重置
 
@@ -926,8 +923,9 @@ key = HMAC_SHA256(settings.secret_key, "enroll-token:v1")
 | API-MA-18 | GET | `/classes/{class_id}/students` | 教师 | 改造 |
 | API-MA-19 | DELETE | `/classes/{class_id}/students/{student_id}` | 教师 | 新增 |
 | API-MA-20 | POST | `/classes/join` | 公开 | 保留（deprecated） |
+| API-MA-21 | POST | `/auth/teacher/login` | 公开 | 新增（教师专用旧账号入口） |
 
-合计：**20 个接口**（新增 13、改造 6、保留 1）。
+合计：**21 个接口**（新增 14、改造 6、保留 1）。
 
 ### 4.16 试卷截止时间校验（并入 M-A，B-08）
 
@@ -1087,7 +1085,7 @@ issue_enroll_token(db, *, teacher_id, class_id) -> dict  # 含当前邀请码选
 | `backend/app/services/class_service.py` | 兼容入班双写；归档取消批量 `auth_version`；学生列表 join enrollment；状态语义改 enrollment | 必需 |
 | `backend/app/services/binding_service.py` | QQ 绑定不再写 class_id；新增 `resolve_qq_class` 调用 | 必需（QQ 链路） |
 | `backend/app/services/qq_bot/handler.py` | `binding.class_id` 调用点替换为 `resolve_qq_class` | 必需（QQ 链路） |
-| `backend/app/schemas/auth.py` | 登录/注册/绑定/重置/改密请求模型；学生登录去掉 class_code 硬编码 6 位限制 | 必需 |
+| `backend/app/schemas/auth.py` | 统一 `LoginRequest`（email/password/captcha，`extra="forbid"`）、`TeacherAccountLoginRequest`、注册/绑定/重置/改密请求模型；删除班级码登录模型 | 必需 |
 | `backend/app/exceptions.py` | 追加附录 A 错误码 | 必需 |
 | `backend/app/config.py` | 追加 §5.6 配置与 SMTP 字段 | 必需 |
 | `backend/app/utils/cache_keys.py` | 追加附录 B 键工厂 | 必需 |
@@ -1138,7 +1136,7 @@ issue_enroll_token(db, *, teacher_id, class_id) -> dict  # 含当前邀请码选
 
 | 路由 | 页面 | 角色 | 新增/改造 |
 |---|---|---|---|
-| `/login` | `LoginView.vue` | public | 改造：角色页签保留；学生增加邮箱登录；新增 SVG 验证码；底部「旧版班级码登录」折叠入口 |
+| `/login` | `LoginView.vue` | public | 改造：单一邮箱表单 + SVG 验证码；无角色页签、无班级码入口；按响应 `role` 落点 |
 | `/register/student` | `RegisterStudentView.vue` | public | 新增：邮箱 + 密码 + 姓名 + SVG + 邮箱码 |
 | `/register/teacher` | `RegisterTeacherView.vue` | public | 改造：邮箱必填 + SVG + 邮箱码；`account` 移除 |
 | `/account/bind-email` | `BindEmailView.vue` | any | 新增：强制绑定引导，布局仿 `ForcePasswordChangeView.vue` |
@@ -1294,7 +1292,8 @@ issue_enroll_token(db, *, teacher_id, class_id) -> dict  # 含当前邀请码选
 |---|---|---|---|---|---|
 | `GET /auth/captcha` | 公开 | — | — | — | 不经 `get_current_user` |
 | `POST /auth/email-code` | 公开 | — | — | — | 不经 `get_current_user`；登录取码场景可用 |
-| `POST /auth/login` | 公开 | — | — | — | 登录本身 |
+| `POST /auth/login` | 公开 | — | — | — | 登录本身；单一邮箱协议，不接受班级码/角色 |
+| `POST /auth/teacher/login` | 公开 | — | — | — | 教师旧账号专用；学生不可用 |
 | `POST /auth/student/register` | 公开 | — | — | — | |
 | `POST /auth/teacher/register` | 公开 | — | — | — | |
 | `POST /auth/password/reset` | 公开 | — | — | — | |
@@ -1442,14 +1441,14 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | 编号 | 验收项 | 测试要点 |
 |---|---|---|
 | AC-MA-15 | 学生邮箱 + 密码登录成功，返回激活班级（若有） | 无班级时 `class_id=null` |
-| AC-MA-16 | 旧账号 `class_code + student_no` 登录成功但被要求绑定邮箱 | 除白名单外全部 `40306` |
-| AC-MA-17 | 绑定邮箱后旧账号升级为全局账号，原班级关系自动回填 | 绑定后 `/auth/me` 显示 `email_verified=true`、`classes_count≥1` |
+| AC-MA-16 | 旧班级码 payload 调用 `/auth/login` → 422 `40001`；`/auth/student/login` → 404；无隐藏兼容分支 | `{class_code,student_no,password,...}` 与带 `role` 两种 payload 实测；路由检索 |
+| AC-MA-17 | 邮箱已填未验证的存量学生登录后完成绑定，原班级关系仍可见 | 绑定后 `/auth/me` 显示 `email_verified=true`、`classes_count≥1` |
 | AC-MA-18 | 绑定邮箱需当前密码 + 双验证码 | 错密码 `40103`；错码 `40002/40003` |
-| AC-MA-19 | 存量账号未升级前不能加入新班 | 调用 `/me/enrollments` → `40306` |
+| AC-MA-19 | `email` 为空的存量学生无法通过 `/auth/login` 登录 | 任意学号/班级码/姓名组合 → `40103`；恢复须走批量绑定专项 |
 | AC-MA-20 | 密码重置成功后所有旧会话失效 | 旧 token 请求 → `40102` |
 | AC-MA-21 | 重置不存在的邮箱不泄露存在性 | 返回 200 通用文案 |
 | AC-MA-22 | 改密在已绑定邮箱时必须带邮箱码 | 缺失 → `40001`；错误 → `40003` |
-| AC-MA-23 | 教师旧 `account` 可登录但强制绑定邮箱 | 绑定后邮箱登录可用，`account` 仍可登录 |
+| AC-MA-23 | 教师旧 `account` 通过 `/auth/teacher/login` 登录，未验证邮箱被 `40306` 拦截 | 绑定后 `/auth/login` 邮箱登录可用，旧入口仍可用 |
 
 ### 8.4 入班、切换、退班
 
@@ -1535,7 +1534,7 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | AC-MA-69 | 激活班级为 NULL 时学生业务接口返回 40916，不返回空列表 | 新注册学生直接访问 `/student/papers` |
 | AC-MA-70 | `/auth/password/change` 在 G2 下放行；`/me/enrollments/qr` 不被 G3 误拦 | 白名单矩阵逐路径断言 |
 | AC-MA-84 | 班级归档或 enrollment 失效（G3 拦截态）下，`DELETE /me/enrollments/{enrollment_id}` 仍可访问、不被 40916 误拦；退班成功后会话激活班级置空 | 归档班与失效关系两种前置各测，对照 §7.2.2 矩阵与 §7.2.4 白名单 |
-| AC-MA-85 | 存量未绑定学生 / 未验证教师登录后，访问任一非白名单业务接口均返回 `40306`；完成邮箱绑定后同一接口恢复 200；`/auth/me`、`/auth/email/bind`、`/auth/password/change`、`/auth/logout` 全程可通行 | 分别以「未绑定学生」「未验证教师」两种主体，对同一业务接口断言「拦截 40306 → 绑定 → 放行 200」；绑定前逐一请求四条白名单路径，断言均不返回 40306 |
+| AC-MA-85 | 邮箱已填但未验证的存量学生 / 未验证教师登录后，访问任一非白名单业务接口均返回 `40306`；完成邮箱绑定后同一接口恢复 200；`/auth/me`、`/auth/email/bind`、`/auth/password/change`、`/auth/logout` 全程可通行 | 分别以「未验证学生」「未验证教师」两种主体，对同一业务接口断言「拦截 40306 → 绑定 → 放行 200」；绑定前逐一请求四条白名单路径，断言均不返回 40306 |
 
 ### 8.11 试卷截止时间（B-08 补充）
 
@@ -1565,7 +1564,16 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | AC-MA-80 | `0015` downgrade 对称重建 `fk_student_class`、`fk_binding_class` 与索引 | 副本库 downgrade 后 `SHOW CREATE TABLE` |
 | AC-MA-81 | `0014` 分步 DDL 失败可按表处置重跑；`teacher.email` 120→254 成功且保留原值 | 构造超 120 字符邮箱 |
 
-**全册合计 85 条验收项（AC-MA-01～85）。**
+### 8.14 统一登录与通知路径（D-ITER-21/22 冻结收尾）
+
+| 编号 | 验收项 | 测试要点 |
+|---|---|---|
+| AC-MA-86 | `/auth/login` 请求 schema 唯一：只收 `email/password/captcha_id/captcha_code`；注入 `role`、`class_code`、`student_no`、`account` 任一字段 → 422 `40001` | 四个旧字段逐个注入，断言均 422 |
+| AC-MA-87 | 班级码登录入口彻底移除：`POST /auth/student/login` → 404；代码检索无 `class_code` 登录分支、无兼容开关 | smoke 404；`grep -rn "class_code" backend/app/services backend/app/schemas` 仅剩班级展示字段 |
+| AC-MA-88 | 教师专用入口 `POST /auth/teacher/login` 仅命中 `teacher.account`；学生凭学号/邮箱无法登录；成功响应 `role="teacher"` | 教师两入口交叉验证；学生构造 account 请求 → 40103 |
+| AC-MA-89 | 通知 `target_path` 由后端按接收者角色生成：教师侧 `/teacher/...`，学生侧 `/student/courses/{class_id}/homework?paper={paper_id}`；前端无改写函数 | 发布作业后查两侧通知；`grep -rn "resolveTeacherTarget\\|target_path.*replace" frontend-v3/src` = 0 |
+
+**全册合计 89 条验收项（AC-MA-01～89）。**
 
 ---
 
@@ -1602,12 +1610,16 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 迁移完整成功但业务异常 → 优先修代码；downgrade 会丢新 enrollment，且 0014 downgrade 多班归属有损，非必要不用
 ```
 
-### 9.2 未升级旧账号兼容窗口
+### 9.2 存量未绑定账号：已知取舍（非兼容窗口）
 
-- 窗口定义：迁移 1 上线 → 迁移 2 执行前；
-- 窗口内旧账号可登录、可访问原班级，但不能加入新班（`40306`）；
-- 前端在窗口内保留「旧版班级码登录」入口，迁移 2 后删除；
-- 监控指标：每日未绑定邮箱的活跃账号数；降到 0 且持续 7 天方可执行迁移 2。
+- **影响面**：`SELECT COUNT(*) FROM student WHERE email IS NULL OR email_verified = 0` 快照为 **109**（`docs/派工-统一登录与通知路径-P13.md`，2026-11-27）。
+- **精确口径**：
+  - `email IS NULL`：统一入口无法命中主体，**彻底不可登录**；无班级码/学号回退，不得为其保留任何隐藏分支；
+  - `email_verified = 0` 且邮箱已填：可登录，但 G2 返回 `40306`，完成绑定前仅可访问 G2 白名单。
+- **已知取舍**：上述 `email IS NULL` 学生不可登录是**有意取舍**，不是缺陷；演示统一使用种子账号（教师 `hu***@qq.com`、种子学生）。
+- **恢复路径**：赛后如需恢复，另立「批量绑定专项」——由教师/运维批量导入学生邮箱，走 `bind_legacy` 或一次性管理脚本写 `email` + `email_verified=1`，并保留审计与回滚；不在 M-A 范围（§11）。
+- **迁移 2 解锁条件**：`SELECT COUNT(*) FROM student WHERE email IS NULL` 必须为 0 且持续 7 天；因此 0015 在批量绑定专项完成前保持锁定。
+- 监控指标：每日 `email IS NULL` 学生数、G2 拦截数；不得为降低拦截数放宽 G2 白名单。
 
 ### 9.3 SMTP 不可用
 
@@ -1654,6 +1666,8 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | DQ-05 | `student.student_no` 删除时点 | **保留影子列**，后续版本单独删除 | §3.2.2、§11 |
 | DQ-06 | `due_at` 校验归属 | **并入 M-A**，创建/编辑/发布三处校验，naive 口径实现 | §4.16、AC-MA-71～75 |
 | DQ-07 | 排期基线 | **72 人天，不做 M0 spike** | 总册 §1.2、§2.1 |
+| DQ-08 | 登录协议（D-ITER-21） | **唯一邮箱入口**：`/auth/login` 仅收 `email+password+captcha`，角色由服务端跨表判定；班级码与角色 tab 永久移除；教师旧账号 `account` 仅走专用路由 | §1.1、§4.5、AC-MA-16/86～88 |
+| DQ-09 | 通知目标路径（D-ITER-22） | **后端按接收者角色生成** `target_path`，教师 `/teacher/...`、学生 `/student/courses/...`；前端只做安全前缀校验后 `router.push`，不改写 | 总册 §2.1、§2.2、AC-MA-89 |
 
 ### 10.2 待核实
 
@@ -1675,7 +1689,8 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 3. `student.student_no` 影子列删除（DQ-05 约定后续版本）；
 4. 时间存储 UTC 物理切换（总册 3.2 S3）；
 5. 账号级停用的独立教师后台入口；
-6. 审计中心查询界面（技术债 TD-19/TD-31）。
+6. 审计中心查询界面（技术债 TD-19/TD-31）；
+7. **存量未绑定学生批量绑定专项**：赛后为 `email IS NULL` 的 109 名存量学生批量导入/绑定邮箱，解锁 0015 与账号恢复；须独立立项、备份与审计（§9.2）。
 
 ---
 
@@ -1696,6 +1711,8 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | 50302 | `EMAIL_SEND_FAILED` | 503 | 邮件服务暂不可用 | SMTP 失败 |
 
 > 新增码必须同步：`backend/app/exceptions.py` 的 `ErrorCode` 与 `DEFAULT_HTTP_STATUS`、前端 `ERROR_CODE` 常量、契约类型文件（技术债 TD-11）。
+>
+> **班级码登录无专属错误码**：旧 payload 统一由 schema 拒绝为 `40001`，因此本表无「已废弃班级码」条目需删除；`40901` 仍表示班内学号冲突，`40902` 仍表示邀请码无效，二者不得误删。
 
 ## 附录 B：新增 Redis 键
 
@@ -1730,7 +1747,7 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | 入班 | `backend/app/services/class_service.py:206-263` |
 | 归档 | `backend/app/services/class_service.py:299-327` |
 | 学生状态 | `backend/app/services/class_service.py:356-388` |
-| 请求模型 | `backend/app/schemas/auth.py:19-117` |
+| 请求模型 | `backend/app/schemas/auth.py:39-253`（`TeacherRegisterRequest`/`StudentRegisterRequest`/`LoginRequest`/`TeacherAccountLoginRequest`/绑定重置改密） |
 | 校验工具 | `backend/app/utils/validators.py:7-63` |
 | 错误码 | `backend/app/exceptions.py:7-80` |
 | 配置 | `backend/app/config.py:14-229` |
@@ -1773,5 +1790,8 @@ if current.must_bind_email and path not in ALLOWED_WHEN_EMAIL_BIND:
 | v1.1 | 2026-11-25 | R-02 | 勘误：§7.2.4 白名单补 `DELETE /api/v1/me/enrollments/{enrollment_id}` 与矩阵一致；§7.2.3 删除 `/me/enrollments*` 通配前缀，改逐条精确路径；新增 AC-MA-84 |
 | v1.1 | 2026-11-25 | R-03 | 勘误：新增 AC-MA-82（群内作业）、AC-MA-83（群内成绩）；§3.2.1 五链路闸门逐条挂 AC 编号 |
 | v1.1 | 2026-11-25 | 40915 | 附录 A 标注 40915 为预留冲突码，M-A 无消费点，入班幂等走 `already=true` |
-| v1.1 | 2026-11-25 | 自洽 | 接口总数仍 20；AC 总数 58→81（返工新增 23 条），勘误批次再增 3 条（AC-MA-82～84）→**84**；B1/B2 验收修正批次新增 AC-MA-85 →**85**；错误码 10→**11**（新增 40004）；Redis 键 **11** 个（含 B-04 新增 `qq:active_class:{openid}`） |
+| v1.1 | 2026-11-27 | D-ITER-21 | 登录唯一化：§1.1、§4.5 改为单一邮箱 + 密码 + 图形验证码；删除班级码分流、角色 tab 与 `/auth/student/login`；新增教师专用入口 API-MA-21 |
+| v1.1 | 2026-11-27 | D-ITER-22 | 通知 `target_path` 由后端按接收者角色生成（教师 `/teacher/...`、学生 `/student/courses/...`），前端只校验前缀后跳转、不改写；AC-MA-89 |
+| v1.1 | 2026-11-27 | 取舍 | §9.2 重写：109 名未绑定学生不可登录为已知取舍（空邮箱彻底不可登录，未验证受 G2 限制）；恢复走批量绑定专项，§11 增项 |
+| v1.1 | 2026-11-27 | 自洽 | 接口总数 20→**21**（新增 API-MA-21）；AC 总数 85→**89**（新增 AC-MA-86～89）；错误码仍 **11** 个（班级码无专属错误码，无需删除）；Redis 键仍 **11** 个 |
 | v1.1 | 2026-11-26 | B1/B2 验收修正 | 2026-11-26 B1/B2 验收修正批次（换绑掩码、改密免码、0014 降级有损、AC-85）；属勘误级，不改契约要素 |

@@ -25,6 +25,18 @@ INSERT OR IGNORE INTO `student` (`id`, `class_id`, `student_no`, `name`, `passwo
 (9009, 9001, '20260109', '郑雅文', '$2b$12$1//BMgPXB0fP.YWCDiXz7.XdEE9YF2gokB0WQV6cNGPi3HuKp55la', 400, 3, 1, datetime('now','-1 days'), 3, date('now','-1 days'), datetime('now','localtime'), datetime('now','localtime')),
 (9010, 9001, '20260110', '孙铭泽', '$2b$12$1//BMgPXB0fP.YWCDiXz7.XdEE9YF2gokB0WQV6cNGPi3HuKp55la', 400, 3, 1, datetime('now','-1 days'), 3, date('now','-1 days'), datetime('now','localtime'), datetime('now','localtime'));
 
+INSERT OR IGNORE INTO `class_enrollment` (`id`, `student_id`, `class_id`, `roster_no`, `status`, `source`, `joined_at`, `created_at`, `updated_at`) VALUES
+(9201, 9001, 9001, '20260101', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9202, 9002, 9001, '20260102', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9203, 9003, 9001, '20260103', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9204, 9004, 9001, '20260104', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9205, 9005, 9001, '20260105', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9206, 9006, 9001, '20260106', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9207, 9007, 9001, '20260107', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9208, 9008, 9001, '20260108', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9209, 9009, 9001, '20260109', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime')),
+(9210, 9010, 9001, '20260110', 1, 'migration', datetime('now','localtime'), datetime('now','localtime'), datetime('now','localtime'));
+
 INSERT OR IGNORE INTO `xp_config` (`code`, `name`, `base_xp`, `enabled`) VALUES
 ('daily_login', '每日首次登录', 10, 1),
 ('homework', '完成作业', 20, 1),

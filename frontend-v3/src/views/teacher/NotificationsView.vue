@@ -63,19 +63,9 @@ async function load(): Promise<void> {
   }
 }
 
-/**
- * 防御性目标映射：后端现有 target_path 可能仍是 /student/...，教师侧换算到教师路由；
- * 未确认教师通知是否真的下发 /student/...，命中不了时返回 null，不跳转。
- */
-function resolveTeacherTarget(path: string | null): string | null {
-  if (!path) return null
-  if (path.startsWith('/teacher/')) return path
-  const paper = path.match(/^\/student\/papers\/(\d+)$/)
-  if (paper) return `/teacher/papers/${paper[1]}`
-  const attempt = path.match(/^\/student\/attempts\/(\d+)\/result$/)
-  if (attempt) return `/teacher/attempts/${attempt[1]}/result`
-  if (path === '/student/notifications') return '/teacher/notifications'
-  return null
+/** 目标路由完全由后端 target_path 决定，前端不做路径拼接或改写。 */
+function isSafeTarget(path: unknown): path is string {
+  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')
 }
 
 async function markRead(item: NotificationItem): Promise<void> {
@@ -89,8 +79,7 @@ async function markRead(item: NotificationItem): Promise<void> {
       toast.error(toUserMessage(error))
     }
   }
-  const target = resolveTeacherTarget(item.target_path)
-  if (target) void router.push(target)
+  if (isSafeTarget(item.target_path)) await router.push(item.target_path)
 }
 
 async function readAll(): Promise<void> {

@@ -364,10 +364,13 @@ def test_due_at_accepts_z_offset_and_naive(client, teacher_token, klass):
 
     ids = _import(client, teacher_token, klass["id"], _questions())
     target = datetime.now(timezone.utc) + timedelta(hours=2)
+    local_naive = target.astimezone().replace(tzinfo=None)
     values = [
         target.isoformat().replace("+00:00", "Z"),
+        target.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         target.astimezone().isoformat(),
-        target.astimezone().replace(tzinfo=None).isoformat(),
+        local_naive.isoformat(),
+        local_naive.strftime("%Y-%m-%d %H:%M:%S"),
     ]
     for index, value in enumerate(values):
         title = f"B4 due format {index}"
