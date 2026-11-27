@@ -17,6 +17,7 @@ from app.models.knowledge_doc import KnowledgeDoc
 from app.repositories.knowledge_chunk_repo import KnowledgeChunkRepository
 from app.repositories.knowledge_doc_repo import KnowledgeDocRepository
 from app.services.class_service import require_active_class, require_owned_class
+from app.services import vector_service
 from app.strategies.parser import NoTextLayer, ParserError, get_parser
 from app.strategies.storage import get_storage
 from app.utils.response import page_data
@@ -178,6 +179,12 @@ def _ingest_document(
         elapsed = perf_counter() - started
         if elapsed > settings.parser_timeout_seconds:
             logger.warning("文档解析耗时超过配置阈值 doc_id={} elapsed={:.1f}s", doc.id, elapsed)
+        if settings.vector_index_enabled:
+            try:
+                vector_service.index_document(db, doc.id)
+                logger.info("向量索引写入 doc_id={} chunks={}", doc.id, len(chunk_rows))
+            except Exception as exc:  # noqa: BLE001 - 旁路索引失败不阻断上传
+                logger.warning("向量索引失败 doc_id={} error={}", doc.id, type(exc).__name__)
         logger.info(
             "文档入库成功 doc_id={} file={} chunks={} elapsed={:.2f}s",
             doc.id,
@@ -358,4 +365,7 @@ def delete_document(db: Session, current: CurrentUser, doc_id: int) -> None:
     except Exception as exc:  # noqa: BLE001 - 文件删除失败不回滚
         logger.warning("删除磁盘文件失败 {}: {}", relative_path, exc)
     if get_settings().vector_index_enabled:
-        logger.info("VECTOR_INDEX_ENABLED=true，M1 不执行 Qdrant 删除 doc_id={}", doc_id)
+        try:
+            vector_service.delete_document(doc_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("向量删除失败 doc_id={} error={}", doc_id, type(exc).__name__)

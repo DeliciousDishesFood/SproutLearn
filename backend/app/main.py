@@ -32,6 +32,18 @@ def create_app() -> FastAPI:
         description="青芽 SproutLearn M1/M2A/M2B 后端 API（M1 字段与契约 §7 一致）",
     )
 
+    @application.on_event("startup")
+    def _init_vector_collection() -> None:
+        if not settings.vector_index_enabled:
+            return
+        try:
+            from app.services.vector_service import QdrantStore
+
+            QdrantStore(settings).ensure_collection()
+            logger.info("qdrant collection ready: {}", settings.qdrant_collection)
+        except Exception as exc:  # noqa: BLE001 - 旁路初始化不阻塞 API
+            logger.warning("qdrant collection init failed: {}", type(exc).__name__)
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

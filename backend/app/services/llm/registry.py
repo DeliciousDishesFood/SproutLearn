@@ -67,3 +67,10 @@ def build_chain(settings: Settings | None = None) -> list[LLMProvider]:
 def validate_chain(settings: Settings | None = None) -> None:
     """启动期配置校验：只构造对象，不发起网络请求。"""
     build_chain(settings)
+
+
+def build_embedding(settings: Settings | None = None):
+    """Embedding 与聊天共用 registry 配置入口。"""
+    from app.services.llm.embedding import build_embedding_client
+
+    return build_embedding_client(settings or get_settings())
