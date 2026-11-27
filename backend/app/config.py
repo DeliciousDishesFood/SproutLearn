@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     vector_dim: int = 1024
     vector_distance: str = "Cosine"
     vector_index_enabled: bool = False
+    retrieval_empty_fallback: bool = False
     embedding_max_retries: int = 2
     embedding_timeout_seconds: float = 10.0
     embedding_query_timeout_seconds: float = 3.0

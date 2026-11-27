@@ -1,11 +1,11 @@
 # 青芽 SproutLearn · M0 向量与 MCP 地基分册
 
-> 状态：**契约冻结候选 v1.0（2026-11-27）**（双审通过前不得作为开发依据，不得据此合并实现）
-> 版本：M0 v1.0-candidate（50 条 AC；含 B 段并行脚手架对齐清单）
+> 状态：**契约冻结 v1.1（2026-11-27）**——双审两路复审 P0=0，唯一 P1（总册 §4.5 错误码双口径）已由指挥官当日直接订正，可作为开发依据
+> 版本：M0 v1.1（50 条 AC；R-0～R-11 全部落位；总册 §4.5 与 §3.4.2 已同步订正）
 > 日期：2026-11-27
 > 上游：`docs/prd/青芽二次迭代PRD-总册.md`（v1.1，§1.2 / §2.1 / §2.2 / §3 / §4 / §5.7 / §6）、`docs/prd/PRD-MA-账号体系.md`（v1.1）
-> 事实基线：真实仓库工作区（2026-11-27，含 B 段未提交的向量脚手架），`main` @ `dce574f`
-> 审查状态：待双审（codex + opencode 独立路径）。双审 P0/P1 归零并完成冻结登记后，本册才可替换状态行。
+> 事实基线：真实仓库工作区（2026-11-27，含 B 段向量脚手架、retrieval service）
+> 审查状态：双审已闭环（`docs/双审报告-03-M0分册-v1.1.md`）。P1-r1 处置：总册 §4.5:409-412 改为 43004/43006/43003 分工并加不混用条款；§3.4.2 由「M1 起写入」订正为「M0 起写入」。P2 七项（审计 UTC 引用章节号、43008 文案区分、R-4 正向 AC 等）转开发期随手修，不阻塞。
 > 红线：不修改已冻结的 D-ITER 决策；不设计任何写业务库的工具；不写入真实 API Key、域名、凭证或部署路径。
 
 ---
@@ -25,7 +25,7 @@ M0 只交付“地基”，不交付悬浮球 UI，不交付外部工作台 UI�
 | MCP 网关 | 独立容器、无状态 JSON-RPC 子集、API Key 鉴权、限流、工具注册表 | 公网域名、TLS 证书、OAuth、管理后台 UI |
 | 工具 | 5 个只读工具：学情概览、错题列表、作业/试卷列表、成绩查询、知识库检索 | 批量入库、题库整理、学情简报（M3）；任何写工具 |
 | 审计 | `ai_tool_call_log` DDL 与写入时机、摘要口径、保留期、失败策略 | 审计查询页面/API（M2） |
-| 迁移 | `0016_m0_mcp_foundation`：只建 3 张新表；0015 继续锁定；双 head 处理 | 0015 解锁、历史数据物理 UTC 迁移 |
+| 迁移 | `0016_m0_mcp_foundation`：只建 3 张新表；迁移单链 `0014 → 0016 → 0015`；0015 的 `down_revision` 指向 0016，但其 DDL 不改、M0 不执行 | 0015 解锁、历史数据物理 UTC 迁移 |
 | 部署 | compose `mcp-gateway` 服务片段、环境变量清单（占位） | 公网发布、证书、真实凭证 |
 
 ### 0.2 非目标
@@ -33,8 +33,8 @@ M0 只交付“地基”，不交付悬浮球 UI，不交付外部工作台 UI�
 1. 不新增业务功能；5 个工具只做既有数据的只读聚合与检索。
 2. 不实现任何写业务库的工具；不实现 Text2SQL、不接收 SQL 片段、不拼接表名/列名。
 3. 不替换现有 MySQL 检索：M0 为**旁路**，M1 悬浮助手按开关消费，QQ 群问答维持现状。
-4. 不开放学生 MCP 凭证：外部 Agent 工作台仍为教师场景（总册 §1.1、D-ITER-04）。学生个人域工具由 M1 REST/SSE 复用同一 service。
-5. 不改 M-A 登录、通知、enrollment 契约；不执行 0015；不删除 `student_no` 影子列。
+4. 不开放学生 MCP 凭证：外部 Agent 工作台仍为教师场景（总册 §1.1、D-ITER-04）。**M0 没有任何学生可调用的 MCP 工具入口**；学生个人域能力统一归 M1 REST/SSE，另立契约，复用同一 service。
+5. 不改 M-A 登录、通知、enrollment 契约；0015 的 `down_revision` 已调整为指向 0016，但其 DDL 不改、M0 不执行；不删除 `student_no` 影子列。
 6. 不引入新的向量数据库、消息队列、ORM 或 MCP SDK 依赖；沿用 FastAPI/SQLAlchemy/httpx 与 Qdrant HTTP API。
 7. 不提交任何真实凭证；本文所有密钥均为占位符。
 
@@ -50,9 +50,10 @@ M0 只交付“地基”，不交付悬浮球 UI，不交付外部工作台 UI�
 | D-ITER-11 | 里程碑 M-A → M0 → M1 → M2 → M3，不跳跃 |
 | D-ITER-12 / 总册 §2.2 | 助手限流学生 10 次/日 + 10 秒冷却、教师 60 次/日，归 M1；M0 MCP 限流另立 |
 | 总册 §3.1 | 统一响应、分页、错误码映射 |
-| 总册 §3.2 | 新字段 ISO 8601 带 `Z` 的 UTC；数据库 S1 naive `Asia/Shanghai` |
+| 总册 §3.2 | 新字段 ISO 8601 带 `Z` 的 UTC；数据库 S1 naive `Asia/Shanghai`；**本册审计表 `created_at` 例外：UTC naive（R-5，与总册 §3.1.1 一致）** |
 | 总册 §3.3 | Redis Key 工厂；`mcp:rate:{api_key_id}:{minute}` |
 | 总册 §3.4 | `ai_tool_call_log` 冻结字段：`subject_role/subject_id/entry/tool_name/args_digest/result_digest/confirm_result/status/error_code/elapsed_ms/created_at` |
+| 总册 §3.4 审计时机 | 若总册旧句写“审计在 M1 才写入”，以本册 R-8 为准：**M0 即写审计**；总册冻结时修订，本册不改总册 |
 | 总册 §4.2 | 主体 ID 禁入参；班级 ID 只能来自 scope 白名单；prompt 不授权 |
 | 总册 §4.4 | REST/MCP 同一 service，差异只在凭证与限流键 |
 | 总册 §5.7 | SSE 四项缺口归 M1/M2；本册不定义流式事件 |
@@ -67,11 +68,11 @@ M0 只交付“地基”，不交付悬浮球 UI，不交付外部工作台 UI�
 |---|---|---|---|
 | C-01 | 模型“28 表现状” | `backend/app/models/` 现有 30 个 `__tablename__`：M-A 冻结基线 29 + B 段未提交 `ai_tool_call_log` 1 | **以 29 为 M-A 基线、32 为 M0 定稿总数**；不按 28 推算；0016 落地后复核 |
 | C-02 | 现健康探针在 `backend/app/services/qdrant_client.py` | 该路径不存在；实际为 `backend/app/qdrant_client.py`；`backend/app/services/vector_service.py` 为 B 段新增 | 本册引用实际路径；不新建同名 `services/qdrant_client.py`，避免双探针 |
-| C-03 | 下一个迁移号 0016 | 工作区已有未提交 `0016_ai_tool_call_log.py`（revision `0016_ai_tool_call_log`，down 0014），开发库已 stamp | **0016 收归 M0 定稿**：重写为 `0016_m0_mcp_foundation`，一次建 3 表；开发库按 §7.5 重置。若已有不可丢审计数据，改用 0017 增量方案并报裁决 |
+| C-03 | 下一个迁移号 0016 | 工作区现为 `0016_m0_mcp_foundation.py`（down 0014）；旧 `0016_ai_tool_call_log.py` 已移除，开发库可能仍 stamp 旧 revision | **0016 收归 M0 定稿**：单链 `0014 → 0016 → 0015`，一次建 3 表；开发库按 §7.5.2 重置。若已有不可丢审计数据，改走 0017 增量方案并报裁决 |
 | C-04 | 审计字段 `actor/role/entry/tool/params_digest/scope/result_status/latency_ms` | 总册 §3.4 已冻结为 `subject_role/subject_id/entry/tool_name/args_digest/result_digest/confirm_result/status/error_code/elapsed_ms/created_at`；B 脚手架另用 `trace_id/caller_role/caller_id/request_json/response_json/latency_ms` | **以总册为准**，不新造同义列；任务包字段按 §7.2 映射；B 的 raw `request_json/response_json` 必须删除，禁止落原文 |
 | C-05 | `services/retrieval/README.md` 写“M1 禁止实现任何检索逻辑” | 总册 §1.2 M0 明确“Qdrant 写入与检索”；该 README 是 M2+ 旧占位，标签过期 | 以总册 M0 为准；M0 只实现 `retrieval` 只读旁路，不实现 Query 改写/重排/生成；冻结时同步修订 README 标题，代码不在本册 |
-| C-06 | 总册 §4.3 矩阵“学生 MCP ✅（个人域）” | 总册 §1.1 模块 2 明确“不做学生侧开放”；两者冲突 | **M0 仅签发教师 API Key**；`ai_api_key` 保留 `student` 枚举与校验分支，`MCP_ALLOW_STUDENT_KEYS=false` 时拒绝签发/鉴权；学生个人域工具走 M1 REST/SSE。登记待裁决 DQ-01 |
-| C-07 | 0015 仍锁定 | 0015 与 0016 为双 head；`Student.class_id` 在 0015 后删除，但 `student_repo.get_by_class_and_no`、`workbench_service.student_workbench` 仍有兼容引用 | M0 新代码**禁止新增** `Student.class_id` 引用；scope 一律从 `class_enrollment` 取。存量引用在 0015 解锁前另单清理；本册不执行 0015 |
+| C-06 | 总册 §4.3 矩阵“学生 MCP ✅（个人域）” | 总册 §1.1 模块 2 明确“不做学生侧开放”；两者冲突 | **M0 仅签发教师 API Key，M0 无学生可调用工具入口**；`ai_api_key` 的 `student` 枚举仅保留表结构兼容，M0 拒绝签发/鉴权。学生个人域能力归 M1 REST/SSE，另立契约。DQ-01=A 已裁决 |
+| C-07 | 0015 仍锁定 | 迁移单链已调整为 `0014 → 0016 → 0015`；`0015.down_revision=0016_m0_mcp_foundation`，其 DDL 内容未改；`Student.class_id` 在 0015 后删除，但 `student_repo.get_by_class_and_no`、`workbench_service.student_workbench` 仍有兼容引用 | M0 新代码**禁止新增** `Student.class_id` 引用；scope 一律从 `class_enrollment` 取。存量引用在 0015 解锁前另单清理；0015 不在 M0 执行 |
 | C-08 | B3 `upsert_chunks(knowledge_id, ...)` | 实际 `index_document` 把 **doc_id** 传入 `knowledge_id`；`delete_by_knowledge(doc_id)` 也按 doc_id；payload 无 `subject_id`/`chunk_hash`/`doc_id` | 语义纠正：`knowledge_id = knowledge_chunk.id`，`doc_id` 单列；点 ID = `knowledge_id`；删除按 `doc_id` 过滤。B 实现需按附录 B 对齐 |
 | C-09 | B3 payload 含 `content` | 实际把 chunk 正文（最多 2000 字）写入 Qdrant payload | M0 定稿 payload **不存正文、不存文件路径**；正文由 MySQL 校验后取，避免双份数据与越权面 |
 | C-10 | B2 EmbeddingClient 统一异常/重试 | 实际直接 `httpx.post`，无重试、无熔断，超时读 `llm_timeout_seconds`，模型硬编码 | 本册冻结写/查两套超时、重试与 breaker；B 按 §1 调整；不改变 `embed()` 返回形状 |
@@ -85,8 +86,8 @@ M0 只交付“地基”，不交付悬浮球 UI，不交付外部工作台 UI�
 | D-M0-01 | 维度 **1024**，距离 **Cosine**，collection `kb_chunks_v1`，alias `kb_chunks` | 存储/检索成本与单机 Qdrant；1024 已满足课程切片语义；换维须新 collection + 全量重建 | 否（D-ITER-01/12 范围） |
 | D-M0-02 | 切片沿用 **chunk_size=800 / overlap=100**，步长 700，按 Unicode 字符计 | 现有 `BaseParser` 与此配置已跑通；M0 不改分块算法，只做索引 | 否 |
 | D-M0-03 | 审计表字段**以总册 §3.4 为准**，增加 `scope_snapshot/api_key_id/request_id/degraded`；**不存 params/result 原文** | 总册已冻结；任务包字段是别名；隐私红线 | 否（总册优先） |
-| D-M0-04 | 0016 重写为 `0016_m0_mcp_foundation`，`down_revision=0014`，建 3 表；0015 不动、不执行 | 0016 脚手架未提交；开发库可降级重跑；0015 仍锁 | **是**（若开发库审计数据需保留，改 0017） |
-| D-M0-05 | M0 仅签发教师 API Key；学生 MCP 不开放 | 总册 §1.1“不做学生侧开放”；§4.3 学生 MCP 列为远期能力 | **是**（矩阵冲突，DQ-01） |
+| D-M0-04 | 0016 重写为 `0016_m0_mcp_foundation`，`down_revision=0014`，建 3 表；0015 的 `down_revision` 指向 0016，DDL 不改，M0 不执行 | 迁移单链已成立；0016 已落为单链；开发库可降级重跑；0015 仍未解锁 | 否（单链已合并；仅开发库重置按 §7.5.2） |
+| D-M0-05 | M0 仅签发教师 API Key；M0 无学生可调用工具入口；学生个人域能力归 M1 另立契约 | 总册 §1.1“不做学生侧开放”；§4.3 学生 MCP 列为远期能力 | 否（DQ-01=A 已裁决） |
 | D-M0-06 | MCP 只读 5 工具，禁止 Text2SQL；工具 handler 不 commit、不写通知/XP/审计业务表 | D-ITER-03 + 总册 §4.2 红线 | 否 |
 | D-M0-07 | 向量写入失败**不回滚解析**、不把 doc 置 3；保留关键词可用，job 记 failed/pending | 向量是旁路增强，不是上传前置条件 | 否 |
 | D-M0-08 | 新增 `ai_vector_sync_job` 表承载重试/断点；M0 不引入队列 | 无队列基础设施；job 表 + CLI 可恢复 | **是**（多一张表） |
@@ -164,7 +165,7 @@ class EmbeddingClient:
 
 1. `texts=[]` → 返回 `[]`，不发网络请求；
 2. 返回顺序与入参**严格一致**，长度一致；每条 1024 维；
-3. 调用方传给 `embed` 的单个文本 ≤ 1000 字符（按 Python 字符计）；超长由调用方截断，client 不静默改写；
+3. 调用方传给 `embed` 的单个文本 ≤ 1000 字符（按 Python 字符计）；超长由调用方**截断到 1000 并记录 `original_len`**，client 不静默改写，也不因超长拒绝整篇文档；`original_len` 只进结构化日志/审计摘要，不存正文；
 4. 空串/纯空白 → 调用方过滤；client 遇到抛 `EmbeddingUnavailable(reason=\"empty_text\")`；
 5. 单次 HTTP 请求最多 **32** 条；`embed` 收到更多时内部按 32 切分，任一批失败则整体抛错，**不返回部分结果**；
 6. 请求显式 `dimensions=1024`；响应条数、维度、类型、有限性、零向量任一不符 → `EmbeddingUnavailable(reason=\"bad_response\")`，整批不写；
@@ -199,11 +200,11 @@ class EmbeddingClient:
 | 维度/条数/NaN 错 | `bad_response` | 不重试，job `failed`，告警 | 不重试，回退 |
 | 熔断 open | `circuit_open` | 不请求，job `pending`（留待恢复） | 直接回退，不发请求 |
 
-> 降级不是“返回空结果”：检索失败必须走 MySQL 关键词，且只在该 scope 的班级内查询；关键词也失败才返回 43008/500，不伪造命中。
+> 降级不是“返回空结果”：检索失败必须走 MySQL 关键词，且只在该 scope 的班级内查询；关键词也失败才返回 503/500，不伪造命中。`43008` 只由 MCP 网关在工具层映射，检索 service 不直接抛该码。
 
 ### 1.5 安全与日志
 
-允许日志字段：`request_id, provider, model, dimensions, batch_count, text_chars, latency_ms, retry_count, reason, api_key_id, tool_name, class_id`。
+允许日志字段：`request_id, provider, model, dimensions, batch_count, text_chars, original_len, latency_ms, retry_count, reason, api_key_id, tool_name, class_id`。
 
 禁止日志字段：文本正文、完整向量、Authorization、API Key、邮箱、手机号、学生姓名、文件路径、Qdrant 原始响应体（可能含 payload/正文）。
 
@@ -374,9 +375,11 @@ ensure_collection(settings):
 ```text
 text = (chapter_title or \"\") + \"\\n\" + content
 text = text.strip()
-text = text[:1000]   # 按 Python 字符截断，不切 UTF-8 字节
+original_len = len(text)      # 只记长度，不记原文
+text = text[:1000]            # 按 Python 字符截断，不切 UTF-8 字节
 ```
 
+- 单条 >1000 字符**截断并记 `original_len`**，不拒绝文档；`original_len` 只进结构化日志/审计摘要；
 - **不含** `doc_name`、文件名、班级名、教师名、路径、ID；
 - 标题变更不触发重索引（因为标题不进 embedding；M0 无文档编辑接口，天然满足）；
 - 正文变更必须走“重建文档”：删点 → 清 `vector_id` → 全量重写入；
@@ -396,17 +399,20 @@ text = text[:1000]   # 按 Python 字符截断，不切 UTF-8 字节
 ```text
 pending → running → succeeded
                   ├→ partial   (chunk_limit / 部分批次已写且明确终止)
+                  ├→ skipped   (index/reindex 的 chunk_total=0；终态，不重试)
                   └→ failed    (重试耗尽/配置错/维度错)
 failed|partial → pending     (CLI --resume 重置 attempts，继续)
 succeeded → pending          (仅显式 reindex；先删点再清 vector_id)
 delete job: pending → running → succeeded|failed
 ```
 
+- `skipped` 只在 `index`/`reindex` 且 `chunk_total=0`（文档无可索引切片）时写入；不产生 Qdrant 点，不进入重试；`VECTOR_INDEX_ENABLED=false` 时不建 job，不得以 `skipped` 代替“未执行”；
+- `delete` job 的 0 点按 `succeeded` 处理，不用 `skipped`；
 - 唯一键 `(doc_id, operation, collection)`；同一文档同一操作复用一行，累加 attempts；
 - `cursor_index` 记录最后成功批次的最大 chunk_index，仅作诊断；断点恢复的真实依据是 `knowledge_chunk.vector_id IS NULL`；
 - `chunk_total` 首次运行写入；`chunk_done` 每批 +n；
 - `last_error` 只存稳定码/短消息，不存原始响应、不存正文；
-- `started_at/finished_at` 为 naive Asia/Shanghai（S1），接口输出由序列化层转 Z。
+- `started_at/finished_at/created_at/updated_at` 为 naive Asia/Shanghai（S1），接口输出由序列化层转 Z；**仅审计表 `ai_tool_call_log.created_at` 使用 UTC**，两类表不混用同一列口径。
 
 ### 3.6 重试与断点
 
@@ -464,6 +470,7 @@ LIMIT 32;
 | DB 回填失败（Qdrant 已写） | status=2 | 有 | NULL | failed | 同上；重跑幂等补 |
 | 部分批成功 | status=2 | 部分 | 部分 | failed/partial | 关键词全量；向量部分；`degraded=true` |
 | 超过 5000 chunks | status=2 | 前 5000 | 前 5000 | partial | 关键词全量；向量前 5000 |
+| 0 个可索引切片 | status=2 | 无 | 无 | skipped | 上传成功；关键词可查；不重试 |
 
 > 任何向量失败都**不得**把 `knowledge_doc.status` 改为 3，也不得回滚已成功的文档解析。
 
@@ -479,13 +486,13 @@ LIMIT 32;
 ```text
 app/services/llm/embedding.py        # provider + EmbeddingClient（唯一出口）
 app/services/vector_service.py       # QdrantStore + upsert/search/delete + job 编排
-app/services/retrieval/service.py    # retrieve() + SubjectScope + MySQL 回退
-app/services/retrieval/__init__.py   # 只导出 retrieve/build_scope/SubjectScope
+app/services/retrieval/service.py    # retrieve() + visible_scope()（唯一 scope 入口）+ MySQL 回退
+app/services/retrieval/__init__.py   # 只导出 retrieve/visible_scope/SubjectScope
 app/services/vector_index_service.py # 可选：文档索引/断点；若并入 vector_service 则不新增
-app/mcp_gateway/                     # 独立容器入口（本册只定义契约）
+app/mcp_gateway/                     # 独立容器入口（本册只定义契约；禁止自行构造 SubjectScope）
 ```
 
-> 文件拆分以“不循环依赖”为准；`knowledge_service` 只 import 一个 `vector_index_service` 入口，不直接 import QdrantStore。
+> 文件拆分以“不循环依赖”为准；`knowledge_service` 只 import 一个 `vector_index_service` 入口，不直接 import QdrantStore。`visible_scope()` 是检索与所有工具的**唯一** scope 计算入口；`mcp_gateway/tools/*` 不得自行拼 `SubjectScope`。
 
 ---
 
@@ -512,16 +519,38 @@ class SubjectScope:
 4. `entry=mcp` 时 `api_key_id` 必填；`entry=floating` 时为 None；
 5. scope 构造后不可变；narrow 只能从已有集合取子集，不新增班级。
 
-### 4.2 scope 构造
+### 4.2 `visible_scope()`（唯一 scope 入口）
 
-| 入口 | 角色 | layer | class_ids 来源 | 校验 |
+```python
+def visible_scope(
+    db: Session,
+    principal: Principal,          # JWT CurrentUser 或 MCP Key owner
+    *,
+    entry: Literal["floating", "mcp"],
+    requested_class_id: int | None = None,
+) -> SubjectScope: ...
+```
+
+`visible_scope()` 是检索与所有工具的**唯一** scope 计算入口；`retrieve()`、`mcp_gateway/tools/*`、未来 M1 REST/SSE 都必须调用它，不得各自拼 scope。
+
+强制规则：
+
+1. `subject_id/role` 只来自 `principal`；`requested_class_id` 只用于**选择**已授权班，不能新增班；
+2. `layer=personal` 仅 `role=student`；班级只取会话激活 enrollment；请求班与激活班不一致 → **43006**（个人域禁止 `class_id`；M1 才可能到达）；请求主体 ≠ 鉴权主体 → **43003**（个人域跨主体，M1）；
+3. `layer=management` 仅 `role=teacher`；候选班 = Key `scope` 班 ∩ `class.teacher_id=subject_id` ∩ `class.status=1`；
+4. 单班 Key 可省略 `requested_class_id`，服务端补该班；**多班 Key 必须显式传 `class_id`，缺失/为空 → 43008**；不得默认聚合、不得任选一班；
+5. 请求班不在候选集 → 40302；候选集为空 → 40302；班已归档 → 40305；非教师角色调用教师入口 → 40301；
+6. 返回 `SubjectScope` 必须恰好 1 个 `class_id`；构造后不可变；`entry=mcp` 时 `api_key_id` 必填。
+
+| 入口 | 角色 | layer | class_ids 来源 | 校验/错误 |
 |---|---|---|---|---|
-| 悬浮球 REST（M1） | student | personal | JWT 会话激活班级 `current.class_id` | enrollment=1 + class.status=1；NULL → 40916 |
+| 悬浮球 REST（M1） | student | personal | JWT 会话激活班级 `current.class_id` | enrollment=1 + class.status=1；NULL → 40916；请求带 `class_id`/班 ≠ 激活班 → 43006；请求主体 ≠ 鉴权主体 → 43003 |
 | 悬浮球 REST（M1） | teacher | management | 请求 `class_id` ∩ 教师自有班 | `require_owned_class`；已归档 → 40305 |
-| MCP `tools/call` | teacher | management | 请求 `class_id` ∩ API Key `class:*` ∩ `class.teacher_id=subject_id` ∩ `class.status=1` | 三重交集；空 → 40302 |
-| MCP `tools/call` | student | — | — | M0 拒绝：43003（`MCP_ALLOW_STUDENT_KEYS=false`） |
+| MCP `tools/call` | teacher | management | 请求 `class_id` ∩ API Key `class:*` ∩ `class.teacher_id=subject_id` ∩ `class.status=1` | 三重交集；单班 Key 可缺省并补；多班 Key 缺 `class_id` → 43008；不在交集 → 40302 |
+| MCP `tools/call` | student | — | — | **M0 无学生工具入口**：40301（即使手工插入 student Key 也不放行） |
+| MCP `tools/call` | 任意非教师 | — | — | 40301 |
 
-> 学生个人域只走 REST/JWT；`SubjectScope` 结构仍可复用，为 M1 悬浮助手准备。MCP 入口不得跳过 `MCP_ALLOW_STUDENT_KEYS`。
+> 学生个人域只走 M1 REST/JWT，且必须在 M1 契约中另立；`SubjectScope` 结构可复用，但 **M0 不暴露任何学生可调用的 MCP 工具**。`MCP_ALLOW_STUDENT_KEYS=false` 是签发与鉴权的硬闸门，不是唯一防线。
 
 ### 4.3 函数签名（冻结）
 
@@ -550,22 +579,24 @@ class RetrievalResult:
     degraded: bool
     reason: str | None
     latency_ms: int
+    original_len: int   # 截断前字符数；仅长度，不含原文
+    query_truncated: bool
 ```
 
 规则：
 
 1. `subject_scope.class_ids` 必须恰好 1 个；否则抛 `ScopeError`，不查库；
-2. `query.strip()` 后 1..500 字符；空/超长 → `ValidationError`（网关 43005）；
+2. `query.strip()` 后必须非空；超过 **500** 字符时**截断到 500**并记录 `original_len/query_truncated=true`，**不因超长拒绝**；空/纯空白 → `ValidationError`（网关 43005）；
 3. `top_k` 1..8，越界拒绝（不静默 clamp；调用方 Schema 已限制）；
 4. `score_threshold` 0..1，默认 0.35；
-5. 函数不读 JWT、不读 API Key、不读 `student_id/teacher_id` 参数；只信 scope；
+5. 函数不读 JWT、不读 API Key、不读 `student_id/teacher_id` 参数；只信 `subject_scope`；`subject_scope` 必须由 `visible_scope()` 产出，禁止在调用方手工构造；
 6. 不返回 embedding、文件路径、完整正文；`excerpt` ≤500 字符；
 7. 所有结果必须再过 MySQL 校验（见 §4.5），Qdrant payload 不作为授权依据。
 
 ### 4.4 检索流程
 
 ```text
-1. validate query/top_k/threshold；scope 单班
+1. scope 必须由 `visible_scope()` 产出且单班；query 去空白后非空，>500 截断并记 `original_len`；validate top_k/threshold
 2. if not vector_index_enabled:
        return keyword_retrieve(reason=\"vector_disabled\", degraded=False)
 3. if breaker_open(\"query\"):
@@ -583,7 +614,7 @@ class RetrievalResult:
       过滤已删/跨班/未完成；payload class_id 与 DB 不一致 → 丢弃 + 告警
 7. 取内容生成 excerpt（前 500 字符；去换行压缩）；组装 items
 8. 若 0 条且非异常：mode=vector, degraded=false, items=[]（不自动关键词）
-9. 记录 latency、命中数、mode、reason；返回
+9. 记录 latency、命中数、mode、reason、original_len/query_truncated；返回
 ```
 
 ### 4.5 三层权限注入
@@ -591,10 +622,10 @@ class RetrievalResult:
 | 层 | 授权来源 | 强制字段 | 不允许 |
 |---|---|---|---|
 | 公开层 | 无/登录态 | 无 | 本册 5 工具均非公开层 |
-| 个人域 | JWT subject（M1）或 key owner（MCP，若将来开放） | `subject_id` 强制注入；学生 `class_ids` = 激活班 | 请求传 `subject_id/student_id`；跨班聚合 |
+| 个人域 | JWT subject（M1）；M0 MCP 无个人域入口 | `subject_id` 强制注入；学生 `class_ids` = 激活班 | 请求传 `subject_id/student_id`；跨班聚合 |
 | 管理域 | 教师 JWT / 教师 API Key + 班级 scope | `subject_id` 来自鉴权；`class_ids` = key 班 ∩ 自有班（单班） | 请求扩大 scope；查非自有班；一次多班聚合 |
 
-MCP 的班级唯一来源是 `ai_api_key.scopes` 中的 `class:<id>`；query args 中的 `class_id` 只用于**选择**一个已在 scope 内的班，不能“新增”班。选择不在 scope 的班 → 40302；非教师角色 → 40301/43003；含主体字段 → 43006。
+MCP 的班级唯一来源是 `ai_api_key.scopes` 中的 `class:<id>`；query args 中的 `class_id` 只用于**选择**一个已在 scope 内的班，不能“新增”班。选择不在 scope 的班 → 40302；角色不符 → 40301；缺功能 scope/入参含越权字段/`paper_id` 越班 → 43006；个人域跨主体 → 43003（仅 M1 个人域可达，M0 不暴露入口）。
 
 ### 4.6 回退矩阵
 
@@ -608,7 +639,7 @@ MCP 的班级唯一来源是 `ai_api_key.scopes` 中的 `class:<id>`；query arg
 | Qdrant 返回 0 命中 | vector | false | null（除非开启空回退） |
 | 阈值过滤后 0 命中 | vector | false | null |
 | 回表全被过滤（跨班/已删） | vector | true | `scope_violation_dropped`（安全降级） |
-| 关键词也失败 | 抛错 | — | 503/43008 |
+| 关键词也失败 | 抛错 | — | 503/500（MCP 工具层映射 43008） |
 
 **空命中回退**：默认关闭；配置 `RETRIEVAL_EMPTY_FALLBACK=false`。若压测证明召回不足，M1 前经裁决改为 `true`；M0 不得默认启用，避免“向量没命中却伪装关键词命中”掩盖质量问题。
 
@@ -628,6 +659,8 @@ MCP 的班级唯一来源是 `ai_api_key.scopes` 中的 `class:<id>`；query arg
 | `mode` | `vector` / `keyword` |
 | `degraded` | 仅依赖失败回退为 true；开关关闭 false |
 | `reason` | 稳定枚举，不透出上游错误文本 |
+| `original_len` | 截断前字符数；仅长度，不含 query 原文 |
+| `query_truncated` | 是否因 >500 被截断 |
 
 ### 4.8 与现有 `retrieve_chunks` 的替换关系与回退
 
@@ -659,7 +692,7 @@ MCP 的班级唯一来源是 `ai_api_key.scopes` 中的 `class:<id>`；query arg
 
 ### 4.10 限制
 
-- 查询 1..500 字符；embed 文本截断 1000（实际查询已 ≤500）；
+- 查询非空；>500 字符截断到 500 并记 `original_len`；embed 文本截断 1000（查询截断后已 ≤500）；
 - `top_k` ≤8；`score_threshold` 0..1；
 - 检索总预算 3 秒；超时回退关键词；
 - 不做查询缓存（M0 避免隐私与失效问题）；M1 评估 Redis 短 TTL（key 必须 hash query）。
@@ -694,13 +727,16 @@ MCP 的班级唯一来源是 `ai_api_key.scopes` 中的 `class:<id>`；query arg
 
 JSON-RPC 2.0；支持方法：
 
-| 方法 | 说明 |
-|---|---|
-| `initialize` | 返回协议版本、`tools` 能力、serverInfo |
-| `notifications/initialized` | 通知，无 id，返回 202 空体 |
-| `tools/list` | 返回 5 个工具元数据（无 handler/SQL/路径） |
-| `tools/call` | 调用只读工具，写审计 |
-| `ping` | 返回 `{}`，用于连通性 |
+| 方法 | 说明 | API Key |
+|---|---|---|
+| `initialize` | 返回协议版本、`tools` 能力、serverInfo；仅健康握手，无业务数据 | 否 |
+| `notifications/initialized` | 通知，无 id，返回 202 空体；握手组成部分 | 否 |
+| `tools/list` | 返回 5 个工具元数据（无 handler/SQL/路径）；属于工具操作 | **是** |
+| `tools/call` | 调用只读工具，写审计 | **是** |
+| `ping` | 返回 `{}`，仅连通性探针 | 否 |
+
+- **仅** `initialize`、`ping`、`notifications/initialized` 免 API Key；`tools/list` 与 `tools/call` 一律要求有效 Key，防止无凭证枚举工具面；
+- 免 Key 方法不得返回任何业务数据、scope、工具执行结果；`initialize` 的 `serverInfo` 不含版本细节以外信息；
 
 - `protocolVersion` 允许值来自 `MCP_PROTOCOL_VERSIONS`，默认 `2025-06-18`；客户端请求不在允许列表 → JSON-RPC `-32602`，`data.biz_code=43005`，不写工具审计；
 - 不实现 resources/prompts/sampling/roots；未知方法 → `-32601`，`data.biz_code=43004`，HTTP 200；
@@ -740,16 +776,16 @@ JSON-RPC 2.0；支持方法：
 3. Content-Type application/json → 415
 4. JSON 解析 → -32700
 5. JSON-RPC 结构校验（jsonrpc=2.0, method, id）→ -32600
-6. 方法白名单 → -32601；tools/call 之外不进入工具层
-7. API Key 提取：仅 Header X-API-Key；不接受 query/body/cookie
-8. 计算 key_hash → 查 ai_api_key；缺/错/过期/吊销/主体停用 → 43001/43002/43003
+6. 方法白名单 → -32601；`initialize/ping/notifications/initialized` 直接处理（无业务数据、无 scope）；`tools/*` 继续后续鉴权
+7. API Key 提取：仅 Header `X-API-Key`；不接受 query/body/cookie
+8. 计算 key_hash → 查 ai_api_key；缺失 → 43001；格式错/找不到/过期/吊销/status=0/主体停用 → 43002
 9. 限流（mcp:rate:{api_key_id}:{minute}）→ 43007
 10. 日配额（mcp:daily:{api_key_id}:{date}）→ 43007
-11. 工具注册表查找 → 43004
-12. 构造 SubjectScope（禁止读 args 的主体字段/角色字段）
+11. 工具注册表查找 → 43004；校验 `required_scope` → 43006
+12. 调用 `visible_scope(db, principal, entry="mcp", requested_class_id=args.get("class_id"))`；禁止读 args 的主体字段/角色字段；多班 Key 缺 `class_id` → 43008
 13. 递归扫描 args 禁止键 → 43006（含任意深度；数组内对象也扫）
 14. Pydantic/JSON Schema 校验（extra=forbid）→ 43005
-15. 校验 class scope：key 班 ∩ 自有班/在班 ∩ 请求班（单班）→ 40301/40302/40305
+15. 校验 `visible_scope` 结果：单班、key 班 ∩ 自有班/在班 ∩ 请求班；角色不符 → 40301；班不在 scope → 40302；归档 → 40305；缺功能 scope/`paper_id` 越班 → 43006；个人域跨主体 → 43003（M1）
 16. 调用只读 handler，8 秒超时 → 43010
 17. finally 写审计（独立会话）；审计失败 → 503 43008，业务结果不返回
 18. 返回 JSON-RPC result；成功/失败均带 request_id
@@ -762,40 +798,61 @@ subject_id, student_id, teacher_id, user_id, owner_id, actor_id,
 recipient_id, openid, api_key_id, key_hash, role
 ```
 
-对 personal 工具（学生 REST）额外禁止 `class_id/class_ids`；管理工具允许 `class_id`，但必须是整数且经 scope 校验。MCP M0 只签发教师 Key，故 MCP 侧允许教师传 `class_id`；未来学生 Key 打开时，`class_id` 自动进入禁止集。
+对 personal 工具（M1 REST/SSE）额外禁止 `class_id/class_ids`；管理工具允许 `class_id`，但必须是整数且经 scope 校验。M0 MCP 只签发教师 Key，且 **M0 不暴露任何学生工具入口**；M1 学生个人域另立契约，不在本册打开。
+
+**`class_id` 规则（R-4）**：单班 Key 可缺省，由 `visible_scope()` 补该班；多班 Key **必须显式**传 `class_id`，缺失或为空 → **43008**；每次只允许 1 班，禁止默认聚合、禁止任选；请求班不在 scope → 40302。
 
 **额外限制**：JSON 最大深度 8、单对象最多 64 键、数组最多 200 元素；超出 43005。禁止 `$ref` 外部引用、禁止客户端提供 JSON Schema。
 
 ### 5.5 错误码段 `43xxx`
 
-现有 `ErrorCode` 无 43xxx；新增 **10 个**，均为整数枚举，登记 `DEFAULT_HTTP_STATUS`。不得复用 40301/40302 的语义去表达网关内部错误。
+M0 需要冻结/落地的 43xxx 共 **10 个**，均为整数枚举并登记 `DEFAULT_HTTP_STATUS`。B 段代码已存在 43001..43010 旧枚举（其中 43003=`MCP_KEY_SUBJECT_DISABLED`、43006=`MCP_SUBJECT_PARAM_FORBIDDEN`），其语义与本表**不一致**：实施时必须按本表改名/重定义，不得保留旧语义；落地前扫描 `ErrorCode` 与 `DEFAULT_HTTP_STATUS`，若目标码已被其他语义占用则冲突失败，不静默复用。
 
 | 码 | 枚举名 | HTTP | 文案 | retryable | 何时 |
 |---|---|---|---|---|---|
-| 43001 | `MCP_KEY_MISSING` | 401 | 缺少访问凭证 | 否 | 无 `X-API-Key` |
-| 43002 | `MCP_KEY_INVALID` | 401 | 访问凭证无效 | 否 | 格式错/找不到/过期/吊销/pepper 不匹配 |
-| 43003 | `MCP_KEY_SUBJECT_DISABLED` | 403 | 主体不可用 | 否 | owner 停用；学生 Key 策略关闭；Key status=0 |
+| 43001 | `MCP_KEY_MISSING` | 401 | 缺少访问凭证 | 否 | 无 `X-API-Key`（仅需 Key 的方法） |
+| 43002 | `MCP_KEY_INVALID` | 401 | 访问凭证无效 | 否 | 格式错/找不到/过期/吊销/status=0/主体停用/pepper 不匹配 |
+| 43003 | `MCP_PERSONAL_SUBJECT_FORBIDDEN` | 403 | 无权访问该主体 | 否 | **个人域跨主体**：请求主体 ≠ 鉴权主体（如学生读他人个人域）；仅 M1 个人域可达，M0 无入口 |
 | 43004 | `MCP_TOOL_NOT_FOUND` | 404 | 工具不存在 | 否 | 未注册工具；未知 method 也用此业务码但 JSON-RPC 码 -32601 |
 | 43005 | `MCP_PARAMS_INVALID` | 422 | 参数不合法 | 否 | JSON Schema/JSON-RPC/协议版本/深度/批量 |
-| 43006 | `MCP_SUBJECT_PARAM_FORBIDDEN` | 403 | 入参包含越权字段 | 否 | 任一禁止键，含嵌套 |
+| 43006 | `MCP_SCOPE_INSUFFICIENT` | 403 | 权限范围不足 | 否 | 缺 `required_scope`；入参含禁止的主体/越权字段；`paper_id` 不属于所选班 |
 | 43007 | `MCP_RATE_LIMITED` | 429 | 调用过于频繁 | 是（等窗口） | 分钟限流/日配额 |
-| 43008 | `MCP_DEPENDENCY_UNAVAILABLE` | 503 | 依赖服务不可用 | 是 | DB/Qdrant/embedding 全失败；审计写失败 |
+| 43008 | `MCP_DEPENDENCY_UNAVAILABLE` | 503 | 无法完成调用 | 视原因（缺 `class_id` 否/依赖是） | 多班 Key 缺 `class_id`；DB/Qdrant/embedding 全失败；审计写失败 |
 | 43009 | `MCP_INTERNAL_ERROR` | 500 | 网关内部错误 | 否 | 未捕获异常 |
 | 43010 | `MCP_TOOL_TIMEOUT` | 504 | 工具调用超时 | 是 | handler 超 8s |
 
 **复用既有码**：
 
-- 40301 `ROLE_FORBIDDEN`：角色不匹配 / 缺工具功能 scope；
+- 40301 `ROLE_FORBIDDEN`：**仅**表示角色无此入口（学生/非教师调用教师工具）；不表示缺 scope、不表示班级不符；
 - 40302 `CLASS_FORBIDDEN`：班级不在 Key scope、非自有、enrollment 失效（统一，避免枚举）；
 - 40305 `CLASS_ARCHIVED`：班级在 scope 内但已归档；
 - 40916 `ENROLLMENT_INVALID`：仅 REST 学生入口使用；MCP 不暴露该码，避免区分“班不存在/未入班”。
+
+**三者分工（不得混用）**：角色不对 → 40301；班级不对 → 40302；scope/字段/子资源越界 → 43006；个人域跨主体 → 43003（M1）。`40301` 不再承担“缺工具功能 scope”，`43006` 不再承担“角色不符”，`43003` 不再承担“Key 主体停用/学生 Key 关闭”。
+
+**43xxx 与依赖码边界**：`43008` 是 MCP 网关专用业务码（JSON-RPC error + HTTP 503），表示“网关侧无法完成调用”；`50301` 是 API HTTP 依赖健康码，MCP 不得复用。反之 API 路由不得抛 `43008`。两者文案可相似，但入口、日志、审计与客户端处理不同。
+
+**错误码段分区**：
+
+| 段 | 用途 | M0 新增 |
+|---|---|---|
+| 40001–40004 | 通用参数/请求体 | 否 |
+| 40101–40103 | 认证/会话 | 否 |
+| 40301–40306 | 角色/班级/归档/入口权限 | 否（复用 40301/40302/40305） |
+| 40401 | 资源不存在 | 否 |
+| 40901–40917 | 冲突/状态机/enrollment | 否 |
+| 413/415/422 | 请求体/媒体类型/校验 | 否 |
+| 42901–42903 | 通用限流 | 否 |
+| **43001–43010** | **MCP 网关专用** | **是（10 个）** |
+| 50001 | 内部错误 | 否 |
+| 50301–50302 | API 依赖健康 | 否 |
 
 所有业务错误响应体（HTTP 非 200 或 result.isError）：
 
 ```json
 {
   "code": 43006,
-  "message": "入参包含越权字段",
+  "message": "权限范围不足",
   "data": {"field": "student_id", "request_id": "..."},
   "request_id": "...",
   "timestamp": "2026-11-27T12:00:00Z"
@@ -816,6 +873,18 @@ recipient_id, openid, api_key_id, key_hash, role
 | 超限 | 43007 / HTTP 429；`Retry-After` 秒 | 审计 status=denied |
 | Redis 故障 | 分钟限流退化进程内固定窗口；日配额记录 warning 后放行 | 不得因限流组件故障放大为无鉴权 |
 | 计数范围 | 仅 `tools/call`；`initialize/tools/list/ping` 不计 | 防探测消耗配额 |
+
+**Redis Key 分区（P2）**：
+
+| Key | 分区维度 | 类型 | TTL | 工厂 |
+|---|---|---|---|---|
+| `mcp:rate:{api_key_id}:{minute}` | `api_key_id` + 分钟窗口 | ZSET | 120s | `cache_keys.mcp_rate_key` |
+| `mcp:daily:{api_key_id}:{date}` | `api_key_id` + 日窗口 | STRING 计数 | 172800s | `cache_keys.mcp_daily_key` |
+
+- 分区键只允许 `api_key_id`、分钟/日期；**不得**出现完整 API Key、`key_hash`、邮箱、`subject_id`、班级名；
+- `mcp:*` 命名空间与 `ai:assistant:*`、通用 `rate:*` 隔离，禁止共用 key；
+- 不执行 `SCAN`/`KEYS` 清理；只依赖 TTL；日窗口按服务端 `Asia/Shanghai` 日期计算，与审计表 UTC 存储分开，不互相推导；
+- 两个工厂必须进 `cache_keys.py`；禁止在 middleware 手拼字符串。
 
 限流在**鉴权后、handler 前**；为避免枚举刷量，未知工具也计数，工具查找前计数（第 9 步）；但 43004 仍写审计。日配额日期用项目 `now_naive` 的 `Asia/Shanghai` 日期，字段 `date` 为 `YYYY-MM-DD`；跨时区客户端以服务端为准。
 
@@ -849,11 +918,13 @@ REGISTRY: dict[str, ToolSpec] = {...}   # 导入时构建
 4. `tools/list` 仅序列化 `name/description/version/inputSchema/annotations`；**不输出** handler 名、模块路径、SQL、表名、scope 列表、环境变量；
 5. `inputSchema` 由 Pydantic `model_json_schema()` 生成；所有 object 必须 `additionalProperties: false`；生成后做递归断言，违反则启动失败；
 6. `annotations.readOnlyHint=true`；不声明 `destructiveHint` 等未实现能力；
-7. 工具描述为固定中文常量，不含运行时数据、不含 prompt、不含“忽略权限”。
+7. 工具描述为固定中文常量，不含运行时数据、不含 prompt、不含“忽略权限”；
+8. `ToolContext` 只携带 `visible_scope()` 产出的 `SubjectScope`；handler 不得从 args 重新构造或扩宽 scope。
 
 ### 5.8 审计绑定
 
 - 网关层统一 `finally` 写审计；工具 handler **禁止**自行写 `ai_tool_call_log`，避免漏写/双写；
+- **审计从 M0 开始写入**，不设“M1 才启用”的开关；总册旧表述由总册冻结时修正；
 - 审计使用独立 `SessionLocal`，不与业务只读 Session 共用事务；
 - 先拿 `subject` 再调 handler；未鉴权失败不写（见 §5.5）；
 - `request_id` 来自中间件；响应头必须回写；
@@ -869,11 +940,11 @@ REGISTRY: dict[str, ToolSpec] = {...}   # 导入时构建
 | scope | 资源 token + `class:<id>`；不允许 `*`、`admin`、`write`、`student:*`；班级必须是签发时自有 |
 | 轮换 | 新 Key 同 scope；旧 Key `expires_at=min(旧, now+24h)`，保留 status=1 作为 24h 宽限；响应只显示新明文；`rotated_from_id=旧.id` |
 | 吊销 | `status=0, revoked_at=now`，立即生效；不物理删；已吊销不可再轮换 |
-| 过期 | 鉴权即拒；不自动删行；清理任务仅删 `revoked_at`/`expires_at` 超过 180 天的行（与审计保留期一致） |
-| 主体停用 | 鉴权查 `teacher.status/student.status=1`；否则 43003；Key 不批量改状态，避免恢复主体时复活 |
+| 过期 | 鉴权即拒；不自动删行；清理任务仅删 `revoked_at`/`expires_at` 超过 180 天的行（数值与审计保留期一致；本表按 S1 计算，审计按 UTC 计算） |
+| 主体停用 | 鉴权查 `teacher.status/student.status=1`；否则按 **43002**（凭证无效）统一拒绝；Key 不批量改状态，避免恢复主体时复活 |
 | 班级归档/移出 | 调用时实时交集；签发时的班不等于永久授权；移出后旧 Key 对该班 40302 |
 | 泄露处置 | 吊销单 Key；若 pepper 泄露 → 停 `mcp-gateway`、轮换 pepper、全部重签；审计保留 |
-| 学生 Key | M0 不签发（`MCP_ALLOW_STUDENT_KEYS=false`）；表结构与校验保留，未来只改开关与签发策略，不改 middleware |
+| 学生 Key | **M0 不签发，且 M0 无学生可调用工具入口**（`MCP_ALLOW_STUDENT_KEYS=false`）；表结构保留 `student` 枚举只为历史兼容，不承诺 M1 复用；M1 学生个人域另立契约 |
 
 **M0 签发方式**：运维 CLI（不是公网 HTTP 管理接口）：
 
@@ -907,13 +978,19 @@ CLI 输出明文到 stdout 一次；不写日志、不写文件、不写审计�
 | 工具数 | **5** |
 | 写能力 | 全部无；无 `INSERT/UPDATE/DELETE`、无通知、无 XP、无文件写 |
 | 分页 | `page` 1..10000；`page_size` 1..50，默认 20 |
-| 时间 | 新增字段一律 ISO 8601 UTC `...Z`；用 `iso_utc()`；数据库 S1 naive |
+| 时间 | 所有响应/envelope `timestamp` 一律 ISO 8601 UTC `...Z`；用 `iso_utc()`；审计表 `created_at` 存 UTC；其他 DB 时间仍 S1 naive，不得同表混用 |
+| `class_id` | 单班 Key 可缺省并由 `visible_scope()` 补；多班 Key 必须显式；缺失/为空 → 43008；一次只 1 班，禁止聚合 |
+| 调用面 | M0 只开放教师 MCP；学生调用面全部属 M1，本册不定义入口，只保留可复用 service |
 | 排序 | 必须显式；禁止依赖数据库默认顺序 |
 | PII | 不回邮箱/手机号/密码/令牌/API Key/文件路径/存储路径；教师管理域可回学生姓名 |
 | 截断 | `excerpt` ≤500；`stem_excerpt` ≤120；超长标记 `truncated=true` |
 | 降级 | 工具 envelope 带 `degraded`；检索类另带 `retrieval_mode/reason` |
 | 错误 | 网关错误用 §5.5；工具执行错误 JSON-RPC result `isError=true`，不抛 500 堆栈 |
 | 审计 | 每个 `tools/call` 一行；工具名、scope、status、error_code、elapsed_ms、degraded |
+
+**时间口径（R-5/R-6）**：所有 JSON 响应、错误 envelope、工具 envelope 的 `timestamp` 必须是 `YYYY-MM-DDTHH:MM:SSZ`（UTC，带 `Z`）；禁止 `YYYY-MM-DD HH:MM:SS` 或本地时区偏移。审计表 `created_at` 存 **UTC naive**，保留期 cutoff 也按 UTC 计算；展示层再本地化。其他业务表仍按总册 §3.2 的 S1 naive `Asia/Shanghai`；**同一张表不得混存两种时区**。
+
+**M0/M1 边界（R-11）**：M0 只有教师 MCP 调用面；任何“学生 REST/SSE/悬浮球”描述均为 M1 能力说明，**不构成 M0 可调用入口**，也不得据此签发学生 Key。学生能力统一在 M1 契约中另立。
 
 **统一成功 envelope（structuredContent）**：
 
@@ -937,7 +1014,7 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "message": "工具执行失败",
   "data": {"tool": "scores", "request_id": "..."},
   "request_id": "...",
-  "timestamp": "...Z"
+  "timestamp": "2026-11-27T12:00:00Z"
 }
 ```
 
@@ -945,15 +1022,17 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 
 ### 6.2 工具总表
 
-| 工具 | 层 | 学生 REST | 教师 MCP | required_scope | 写 | 默认超时 |
+| 工具 | 层 | 学生 REST（M1，M0 不启用） | 教师 MCP（M0） | required_scope | 写 | 默认超时 |
 |---|---|---|---|---|---|---|
-| `study_overview` | personal/management | ✅ 自己 | ✅ 自有班聚合 | `overview:read` | 否 | 5s |
-| `wrong_questions` | personal/management | ✅ 自己 | ✅ 自有班聚合 | `wrong:read` | 否 | 5s |
-| `papers` | personal/management | ✅ 已发布 | ✅ 自有班全部状态 | `papers:read` | 否 | 5s |
-| `scores` | personal/management | ✅ 自己 | ✅ 自有班 | `scores:read` | 否 | 5s |
-| `knowledge_search` | personal/management | ✅ 激活班 | ✅ 自有班 | `knowledge:read` | 否 | 8s |
+| `study_overview` | personal/management | M1：自己 | ✅ 自有班聚合 | `overview:read` | 否 | 5s |
+| `wrong_questions` | personal/management | M1：自己 | ✅ 自有班聚合 | `wrong:read` | 否 | 5s |
+| `papers` | personal/management | M1：已发布 | ✅ 自有班全部状态 | `papers:read` | 否 | 5s |
+| `scores` | personal/management | M1：自己 | ✅ 自有班 | `scores:read` | 否 | 5s |
+| `knowledge_search` | personal/management | M1：激活班 | ✅ 自有班 | `knowledge:read` | 否 | 8s |
 
-> “学生 REST”是 M1 的调用面，M0 只提供可复用的 service/handler；MCP 在 M0 只签发教师 Key（DQ-01）。
+> “学生 REST”整列是 **M1 能力说明，M0 不启用**；M0 只提供可复用的 service/handler，MCP 只签发教师 Key（DQ-01）。**M0 不存在学生可调用的 MCP 工具**，也不得以任何学生 Key 假设放宽鉴权。
+>
+> **`class_id` 规则（R-4，五个工具一致）**：单班 Key 可省略，`visible_scope()` 补该班；多班 Key 必须显式传 `class_id`，缺失/为空 → 43008；只能选 1 个已在 scope 内的班；不在 scope → 40302；禁止默认聚合或任选。每个工具入参 schema 均允许可选 `class_id`，但服务端规则相同。
 
 ### 6.3 `study_overview` 学情概览
 
@@ -964,7 +1043,7 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "class_id": {"type": "integer", "minimum": 1},
+    "class_id": {"type": "integer", "minimum": 1, "description": "单班 Key 可省略；多班 Key 必填；缺失/为空 43008；只选 1 个 scope 内班级"},
     "range_days": {"type": "integer", "enum": [7, 30, 90], "default": 30}
   }
 }
@@ -972,14 +1051,14 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 
 **权限与校验**：
 
-- 教师 MCP：`class_id` 必填（Key 仅 1 班时可省略，服务端补该班）；必须 ∈ Key `class:*` ∩ 自有 active 班；不得查归档班（40305）。
-- 学生 REST：`class_id` 必须缺省；scope 用会话激活班；缺省/失效 → 40916。
+- 教师 MCP（M0）：`class_id` 可选；单班 Key 可省略并由 `visible_scope()` 补该班；**多班 Key 必须显式传，缺失/为空 → 43008**；必须 ∈ Key `class:*` ∩ 自有 active 班且仅 1 班；不在 scope → 40302；不得查归档班（40305）。
+- 学生 REST（M1，M0 不启用）：`class_id` 必须缺省；scope 用会话激活班；缺省/失效 → 40916；请求带 `class_id`/班 ≠ 激活班 → 43006；请求主体 ≠ 鉴权主体 → 43003。
 - `range_days` 仅控制统计窗口；不改变数据权限。
 - 禁止任何 `subject_id/student_id/teacher_id`；嵌套出现 → 43006。
 
 **返回结构**：
 
-学生：
+学生（M1，M0 不启用）：
 
 ```json
 {
@@ -1027,7 +1106,7 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "class_id": {"type": "integer", "minimum": 1},
+    "class_id": {"type": "integer", "minimum": 1, "description": "单班 Key 可省略；多班 Key 必填；缺失/为空 43008；只选 1 个 scope 内班级"},
     "knowledge_tag": {"type": "string", "minLength": 1, "maxLength": 50},
     "range_days": {"type": "integer", "enum": [7, 30, 90], "default": 30},
     "page": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1},
@@ -1038,7 +1117,9 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 
 **语义**：
 
-- 学生：自己在该激活班内、窗口内 `answer_record.is_correct=0` 的题；`submitted`/`graded` attempt 才计；`question.deleted_at IS NULL`。
+- 教师 MCP（M0）：`class_id` 可选；单班 Key 可省略并由 `visible_scope()` 补；多班 Key 必须显式，缺失/为空 → 43008；只允许 1 个自有 active 班，不在 scope → 40302，归档 → 40305。
+- 学生 REST（M1，M0 不启用）：`class_id` 禁止；使用激活班。
+- 学生（M1，M0 不启用）：自己在该激活班内、窗口内 `answer_record.is_correct=0` 的题；`submitted`/`graded` attempt 才计；`question.deleted_at IS NULL`。
 - 教师：该班同窗口错题聚合；按 `knowledge_tag + question_id` 分组，`wrong_count = COUNT(DISTINCT student_id)`；不返回学生名单。
 - 排序：`last_wrong_at DESC, question_id DESC`。
 - `stem_excerpt` 120 字符；不返回答案、解析、选项全文（防答案泄露；详情由前端路由）。
@@ -1075,7 +1156,7 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "class_id": {"type": "integer", "minimum": 1},
+    "class_id": {"type": "integer", "minimum": 1, "description": "单班 Key 可省略；多班 Key 必填；缺失/为空 43008；只选 1 个 scope 内班级"},
     "status": {"type": "string", "enum": ["draft", "published", "closed"]},
     "page": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1},
     "page_size": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
@@ -1085,8 +1166,8 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 
 **语义**：
 
-- 学生：`class_id`/`status` 均禁止；只返回激活班 `published`；附自己的 `my_attempt_status`（doing/submitted/graded/null）；`expired` 由 due_at 与服务器时间算。
-- 教师：`class_id` 必填（单班 Key 可省）；可传 status；默认返回全部（draft/published/closed），按 `created_at DESC, id DESC`；学生视图按 `published_at DESC, id DESC`。
+- 学生（M1，M0 不启用）：`class_id`/`status` 均禁止；只返回激活班 `published`；附自己的 `my_attempt_status`（doing/submitted/graded/null）；`expired` 由 due_at 与服务器时间算。
+- 教师 MCP（M0）：`class_id` 可选；单班 Key 可省并由 `visible_scope()` 补；多班 Key 必须显式，缺失/为空 → 43008；只能 1 个自有 active 班，不在 scope → 40302；可传 status；默认返回全部（draft/published/closed），按 `created_at DESC, id DESC`；学生视图排序属 M1，不在 M0。
 - 不返回试卷题目正文、答案、学生名单、分享 token。
 - `total_score` 数字；`due_at` 为 Z；无截止 → null。
 
@@ -1124,7 +1205,7 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "class_id": {"type": "integer", "minimum": 1},
+    "class_id": {"type": "integer", "minimum": 1, "description": "单班 Key 可省略；多班 Key 必填；缺失/为空 43008；只选 1 个 scope 内班级"},
     "paper_id": {"type": "integer", "minimum": 1},
     "page": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1},
     "page_size": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
@@ -1132,11 +1213,11 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 }
 ```
 
-**学生语义**：
+**学生语义（M1，M0 不启用）**：
 
 - `class_id` 禁止；只用激活班。
 - 只返回自己的 attempt；状态 `submitted`/`graded`；不返回他人、不返回排名、不返回班级均值（避免推断他人）。
-- `paper_id` 可选；必须属于激活班。
+- `paper_id` 可选；必须属于激活班，否则 **43006**（scope 不足，不泄露他班卷是否存在）。
 - 排序 `submitted_at DESC, attempt_id DESC`。
 
 ```json
@@ -1162,12 +1243,12 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 }
 ```
 
-**教师语义**：
+**教师语义（M0）**：
 
-- `class_id` 必填（单班 Key 可省），只能自有 active 班。
+- `class_id` 可选；单班 Key 可省并由 `visible_scope()` 补；多班 Key 必须显式，缺失/为空 → 43008；只能自有 active 班，不在 scope → 40302，归档 → 40305。
 - 未传 `paper_id`：返回该班各已发布试卷的汇总（不返回学生行）：
   `paper_id,title,status,submitted_count,graded_count,average_score,average_rate,max_score,min_score,due_at`；按 `published_at DESC, id DESC`。
-- 传 `paper_id`：该卷必须属于该班；返回 attempt 行：
+- 传 `paper_id`：该卷必须属于该班，否则 **43006**；返回 attempt 行：
   `attempt_id,student_name,roster_no,status,score,full_score,score_rate,needs_review,submitted_at`；按 `roster_no ASC, attempt_id ASC`；无 roster_no 的学生 `roster_no=null`，不得用 `student.student_no` 冒充。
 - 教师响应不返回 `student_id` 内部 ID、邮箱、手机号、token；学生姓名仅管理域允许。
 - 不聚合跨班；单次只 1 班。
@@ -1208,8 +1289,8 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "class_id": {"type": "integer", "minimum": 1},
-    "query": {"type": "string", "minLength": 1, "maxLength": 200},
+    "class_id": {"type": "integer", "minimum": 1, "description": "单班 Key 可省略；多班 Key 必填；缺失/为空 43008；只选 1 个 scope 内班级"},
+    "query": {"type": "string", "minLength": 1, "description": "服务端截断至 500 字符并记录 original_len；不因超长拒绝"},
     "top_k": {"type": "integer", "minimum": 1, "maximum": 8, "default": 5},
     "score_threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.35},
     "source_type": {"type": "string", "enum": ["document"], "default": "document"}
@@ -1220,13 +1301,13 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 
 **语义**：
 
-- 教师：`class_id` 必填（单班 Key 可省）；只能自有 active 班。
-- 学生 REST：`class_id` 与 `source_type` 禁止；使用激活班；`source_type` 固定 `document`。
+- 教师 MCP（M0）：`class_id` 可选；单班 Key 可省并由 `visible_scope()` 补；多班 Key 必须显式，缺失/为空 → 43008；只能 1 个自有 active 班，不在 scope → 40302，归档 → 40305。
+- 学生 REST（M1，M0 不启用）：`class_id` 与 `source_type` 禁止；使用激活班；`source_type` 固定 `document`。
 - 只检索 `knowledge_doc.status=2` 且切片存在的文档；跨班过滤在 Qdrant + MySQL 双层。
-- `query` 1..200；`top_k` 1..8；阈值 0..1；越界 43005。
+- `query` 去空白后非空；>500 字符截断到 500 并记录 `original_len/query_truncated=true`，**不返回 43005**；`top_k` 1..8、阈值 0..1 越界仍 43005。
 - 返回 `excerpt` ≤500；不返回 `file_path/file_name/content` 全文；不返回 embedding。
 - 降级：`VECTOR_INDEX_ENABLED=false` → 关键词，`degraded=false, reason="vector_disabled"`；embedding/Qdrant 失败 → 关键词，`degraded=true`，reason 枚举；关键词也失败 → `isError=true`, 43008。
-- 审计：`tool_name=knowledge_search`；`args_digest` 含 query（只摘要，不存原文）；`result_digest` 含返回 ids；`degraded` 记录。
+- 审计：`tool_name=knowledge_search`；`args_digest` 含 query 摘要与 `original_len`（不存原文）；`result_digest` 含返回 ids；`degraded` 记录。
 
 **返回**：
 
@@ -1245,11 +1326,13 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
   "degraded": false,
   "reason": null,
   "top_k": 5,
-  "score_threshold": 0.35
+  "score_threshold": 0.35,
+  "original_len": 12,
+  "query_truncated": false
 }
 ```
 
-> 关键词回退时 `score=null`，`retrieval_mode="keyword"`；`reason` 不暴露上游异常类名/文本，只稳定枚举。
+> 关键词回退时 `score=null`，`retrieval_mode="keyword"`；`reason` 不暴露上游异常类名/文本，只稳定枚举。超长 query 不报错：按 500 截断检索，返回 `original_len` 供客户端提示。
 
 ### 6.8 工具与审计字段对照
 
@@ -1259,7 +1342,7 @@ MCP `content` 同时给一个 text block（上述 JSON 的紧凑字符串），�
 | `wrong_questions` | tool_name, scope_snapshot, page/page_size, knowledge_tag 摘要, total, status | 题干全文、答案/解析 |
 | `papers` | tool_name, scope_snapshot, status, page, total | 试卷标题、学生名单；标题虽非 PII，也不落明文参数表，`result_digest` 只存摘要 |
 | `scores` | tool_name, scope_snapshot, paper_id, summary count, status | 学生姓名、分数明细原文 |
-| `knowledge_search` | tool_name, scope_snapshot, query 长度/摘要, top_k, threshold, mode, degraded, hit ids | query 原文、正文、Qdrant 原始响应 |
+| `knowledge_search` | tool_name, scope_snapshot, query 长度/original_len/摘要, top_k, threshold, mode, degraded, hit ids | query 原文、正文、Qdrant 原始响应 |
 
 审计表只有 `args_digest/result_digest`，所以上表“必留”字段中除固定列外均需在 `scope_snapshot` 或摘要中体现；不得新增 raw 列来“方便排查”。
 
@@ -1321,7 +1404,7 @@ CREATE TABLE `ai_tool_call_log` (
   `api_key_id` BIGINT UNSIGNED NULL,
   `request_id` VARCHAR(64) NOT NULL,
   `degraded` TINYINT NOT NULL DEFAULT 0,
-  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_at` DATETIME NOT NULL COMMENT 'UTC naive; app writes',
   PRIMARY KEY (`id`),
   KEY `idx_ai_tool_name` (`tool_name`, `created_at`),
   KEY `idx_ai_tool_subject` (`subject_role`, `subject_id`, `created_at`),
@@ -1353,7 +1436,9 @@ CREATE TABLE `ai_tool_call_log` (
 | `api_key_id` | `ai_api_key.id`；M1 floating 为 null | 网关 |
 | `request_id` | 请求中间件 ID；响应同值 | 中间件 |
 | `degraded` | 检索/依赖是否降级；非检索工具 0 | 工具 |
-| `created_at` | S1 naive Asia/Shanghai；DB 默认 | DB |
+| `created_at` | **UTC naive**；应用写入，DB 默认不参与；保留期 cutoff 同 UTC | 网关 |
+
+> 审计时间口径依据总册 §3.1.1：`created_at` 存 UTC naive，保留期按 UTC 计算，展示层本地化；其他表仍 S1 naive，不混存。
 
 **字段映射（任务包 → 本册）**：
 
@@ -1374,12 +1459,15 @@ CREATE TABLE `ai_tool_call_log` (
 **写入时机**：
 
 - `tools/call` 鉴权成功后 `finally` 写一次；
+- `created_at` 由网关用 UTC now 显式写入，不依赖 DB 默认；保留期 cutoff 同 UTC；
 - 业务 handler 异常、超时、拒绝、成功都写；
 - 审计写失败不得静默；返回 503/43008，且服务端 `audit_write_failed` 日志含 request_id/tool/status；
 - 审计写入使用独立 Session；不与工具只读 Session 同事务；
 - M0 只读工具无业务写，独立事务安全；M2 写工具时审计必须与业务同事务（本册不设计）。
 
-**保留期**：`AI_AUDIT_RETENTION_DAYS=180`（默认 180，最小 30，最大 3650）。由外部 cron 每日调用清理 CLI，删除 `created_at < now - 180d`，批量 5000，循环至 0；清理必须用 `created_at` 索引。M0 交付 CLI/管理命令，不在 API 进程内起定时器。
+**保留期**：`AI_AUDIT_RETENTION_DAYS=180`（默认 180，最小 30，最大 3650）。由外部 cron 每日调用清理 CLI，按 **UTC now** 计算 cutoff，删除 `created_at < utc_now - 180d`，批量 5000，循环至 0；清理必须用 `created_at` 索引。M0 交付 CLI/管理命令，不在 API 进程内起定时器。
+
+**写入起点（R-8）**：审计写入**从 M0 开始**，不是“M1 才写”。总册 §3.4 若仍有“审计在 M1 才写入”的旧表述，由总册在冻结时修订；本册只登记该修订，不修改总册。M0 的 `tools/call` 成功/拒绝/错误/超时均写一行，见 §5.8。
 
 ### 7.3 `ai_vector_sync_job` DDL
 
@@ -1413,6 +1501,8 @@ CREATE TABLE `ai_vector_sync_job` (
 - `collection` 写 alias 名（`kb_chunks`），不写物理版本，便于重建。
 - 同一文档同一操作同一 collection 只一行；attempts 累加；不保留无限历史（诊断靠日志）。
 - 状态为 `failed/partial` 不自动重试；`vector-reindex --resume` 显式重置为 pending。
+- `skipped` 仅用于 `index/reindex` 且 `chunk_total=0`；终态、不重试、不产生点；`delete` 的 0 点记 `succeeded`。
+- 本表 `created_at/updated_at/started_at/finished_at` 均为 S1 naive；审计表 `created_at` 为 UTC，两表不混用。
 
 ### 7.4 模型与代码清单
 
@@ -1424,66 +1514,71 @@ CREATE TABLE `ai_vector_sync_job` (
 | `backend/app/models/__init__.py` | 导入/导出 3 模型 |
 | `backend/app/services/llm/embedding.py` | 增重试/熔断/两套预算/模型常量/共享 client；返回形状不变 |
 | `backend/app/services/vector_service.py` | 拆分低层 Qdrant 与索引编排；point payload 按 §2.3；`upsert_chunks` 参数改 `chunks` + 显式 `doc_id/class_id/subject_id` |
-| `backend/app/services/retrieval/service.py` | `retrieve/build_scope/SubjectScope/RetrievalResult` |
+| `backend/app/services/retrieval/service.py` | `retrieve/visible_scope/SubjectScope/RetrievalResult`；`visible_scope` 为唯一 scope 入口 |
 | `backend/app/services/retrieval/keyword.py` | 抽 `_terms`/contains；QQ 行为不变 |
 | `backend/app/services/knowledge_service.py` | 解析提交后触发索引；删除触发 delete job；不吞异常日志 |
-| `backend/app/mcp_gateway/` | 新增：`main.py/auth.py/registry.py/tools/*.py/errors.py` |
+| `backend/app/mcp_gateway/` | 新增：`main.py/auth.py/registry.py/tools/*.py/errors.py`；tools 只调 `visible_scope`，不自行拼 scope |
 | `backend/app/utils/cache_keys.py` | 新增 `mcp_rate_key/mcp_daily_key`；禁止手拼 |
 | `backend/app/config.py` | 新增 M0 配置；`summary()` **不输出** pepper |
-| `backend/app/exceptions.py` | 追加 43001..43010 与 HTTP 映射 |
-| `backend/alembic/versions/0016_m0_mcp_foundation.py` | 新增 3 表；down 0014 |
+| `backend/app/exceptions.py` | 按 §5.5 落 43001..43010；现有 43003/43006 必须改名/重定义，禁止保留旧语义 |
+| `backend/alembic/versions/0016_m0_mcp_foundation.py` | 新增 3 表；down 0014；`0015.down_revision` 指向本 revision，但 0015 不执行 |
 | `.env.example` | 追加占位键；无真实值 |
 | `deploy/docker-compose.yml` | 新增 `mcp-gateway`（不映射宿主端口） |
 
 ### 7.5 Alembic 设计
 
-#### 7.5.1 版本与分支
+#### 7.5.1 版本与单链
 
 ```python
+# 0016_m0_mcp_foundation.py
 revision = "0016_m0_mcp_foundation"
 down_revision = "0014_account_email_enrollment"
 branch_labels = None
 depends_on = None
+
+# 0015_drop_legacy_class_columns.py（DDL 不改，仅依赖顺序）
+revision = "0015_drop_legacy_class_columns"
+down_revision = "0016_m0_mcp_foundation"
 ```
 
-- **不重写 0015**；0015 仍锁定、不可执行；
+- 迁移**单链**：`0014_account_email_enrollment → 0016_m0_mcp_foundation → 0015_drop_legacy_class_columns`；
+- `0015.down_revision = "0016_m0_mcp_foundation"`；0015 的 DDL 内容不变，只改依赖顺序；
 - 0016 只 `create_table` 3 张新表 + 索引，不 `alter/drop` 任何现有业务表；
-- `0016` 与 `0015` 是并列 head：
-  - `alembic heads` 必须看到 `0015_drop_legacy_class_columns` 与 `0016_m0_mcp_foundation`；
-  - 部署命令必须显式 `alembic upgrade 0016_m0_mcp_foundation`；
-  - **禁止** `alembic upgrade head`（多 head 下会尝试 0015 或报错，违反 0015 锁定）；
-  - 禁止把 0016 的 `down_revision` 改为 0015（会使 0016 被 0015 阻塞）；
-- 0015 解锁后新增 merge revision（编号 0017 或顺延）：
-  - `down_revision = ("0015_drop_legacy_class_columns", "0016_m0_mcp_foundation")`
-  - merge 文件**不得**包含业务 DDL；
-  - 届时才允许 `upgrade head`；
+- **0015 仍未解锁，M0 不执行 0015**；0015 是链尾，但不是 M0 的发布内容；
+- 部署命令固定 `alembic upgrade 0016_m0_mcp_foundation`；0015 解锁后按既有前置条件单独执行，不需要 merge revision；
+- `alembic heads` 必须**恰好一个**：`0015_drop_legacy_class_columns`；0016 是其祖先，不得再出现第二个 head；
+- 禁止不带 revision 的全量升级（会推进到 0015）；CI 必须断言当前 revision=0016 且 0015 未执行；
 - 0016 的 revision ID 一经冻结不得改名；若改名，开发库/部署库 version 表都需手动迁移，禁止。
 
-#### 7.5.2 开发库重置（B 段脚手架已执行）
+#### 7.5.2 开发库重置（旧脚手架已移除）
 
-B 段 P13 显示开发库已 `0016_ai_tool_call_log (head)`，该文件未提交（`??`）。因 M0 未冻结、开发库仅有测试数据，定稿按以下步骤重置：
+旧 `0016_ai_tool_call_log.py` 已不在工作区；当前 `0016_m0_mcp_foundation.py` 的 `down_revision=0014`。若开发库仍 stamp 旧 revision（`0016_ai_tool_call_log`），Alembic 会因找不到该 revision 而无法直接升级。M0 未冻结、开发库仅有测试数据，默认按以下步骤重置：
 
 ```text
 1. 备份开发库（mysqldump 到仓库外）
-2. 保留旧脚手架文件，执行 alembic downgrade 0014_account_email_enrollment
-   —— 只应删除旧的 ai_tool_call_log；不得动 0015（0015 未执行）
-3. 删除/替换旧脚手架文件为 0016_m0_mcp_foundation.py
+2. 若开发库仍 stamp 旧 revision：
+   a. 从事前备份/临时目录恢复旧 0016_ai_tool_call_log.py 到 versions/；
+   b. alembic downgrade 0014_account_email_enrollment
+      —— 只应删除旧的 ai_tool_call_log；0015 未执行，不受影响；
+   c. 删除恢复的旧文件，确认工作区只保留 0016_m0_mcp_foundation.py；
+   若旧文件无法恢复：备份后重建开发库到 0014，再走第 3 步；不得在旧 stamp 上直接 stamp 0016。
+3. 确认 0016_m0_mcp_foundation.py 就位（down_revision=0014）
 4. alembic upgrade 0016_m0_mcp_foundation
-5. alembic current   # 必须只显示 0016_m0_mcp_foundation
+5. alembic current   # 必须只显示 0016_m0_mcp_foundation；0015 未执行
 6. 核对 3 张表、列、索引、CHECK
 ```
 
-若第 2 步发现开发库已有**不可丢的审计数据**，停止重置，改走增量：
+若开发库已有**不可丢的审计数据**，不要重置；改走增量，但必须先由 DBA 把旧表映射到 §7.2 的新结构，并将版本表修正为 `0016_m0_mcp_foundation`，再新增：
 
 ```text
-新增 0017_m0_mcp_align.py，down_revision = "0016_ai_tool_call_log"
-  - 新建 ai_api_key、ai_vector_sync_job
-  - 给 ai_tool_call_log 增补冻结列（subject_role/subject_id/entry/args_digest/result_digest/confirm_result/scope_snapshot/request_id/degraded）
-  - 将旧 caller_role/caller_id/trace_id 回填/映射
+新增 0017_m0_mcp_align.py，down_revision = "0016_m0_mcp_foundation"
+  - 只做缺失列/索引的增量补齐，不重建 0016 已建对象
   - 旧 request_json/response_json 停止写入；数据导出到仓库外后删除列（需单独审批）
+  - 旧 caller_role/caller_id/trace_id 映射到新列；无法映射的行标记并人工复核
   - 不做 alias 自动切换
-此路径需指挥官批准；M0 默认走 0016 重置。
 ```
+
+> 0017 路径的前提是“版本表已正确指向 0016_m0_mcp_foundation”；不得把 `down_revision` 指回已删除的旧 revision。M0 默认走 0016 重置；0017 仅在确有不可丢数据且指挥官批准时使用。
 
 #### 7.5.3 `upgrade()` 结构
 
@@ -1515,20 +1610,43 @@ op.drop_table("ai_api_key")
 
 - 顺序与建表相反；无 FK 依赖；
 - 只删除 M0 新表；**不删除/不改动** `student/class/paper/...`；
-- 0015 未执行时不受影响；0015 已执行时也不受影响（非其祖先/后代）；
+- **仅在 0015 未执行时**允许从 0016 降到 0014；此时 0016 是当前 revision，0015 尚未应用；
+- 若 0015 已执行（DB 在链尾），`downgrade 0014` 会先执行 0015 的回滚再删 3 表，风险高；M0 不提供该路径，必须按 0015 自己的回滚方案处理后再降 0016；
 - 先备份：审计与 Key 数据不可恢复；降级命令需 `DOWNGRADE_ALLOWED=1` 环境闸门；
 - 禁止 `downgrade base`。
 
 #### 7.5.5 CI 断言
 
 ```text
-alembic heads == {0015_drop_legacy_class_columns, 0016_m0_mcp_foundation}
+alembic heads == {0015_drop_legacy_class_columns}
 0016.down_revision == "0014_account_email_enrollment"
-"0015_drop_legacy_class_columns" not in ancestors(0016)
+0015.down_revision == "0016_m0_mcp_foundation"
+0016 in ancestors(0015)
+0015 的 upgrade()/downgrade() DDL 哈希与基线一致（不得只改依赖顺序却改内容）
 alembic upgrade 0016_m0_mcp_foundation 成功
-alembic current 不含 0015
-alembic downgrade 0014_account_email_enrollment 后 3 表不存在
+alembic current == 0016_m0_mcp_foundation（0015 未执行）
+alembic downgrade 0014_account_email_enrollment 后 3 表不存在；0014 业务数据不变
+CI 扫描部署脚本/README：不得存在不带 revision 的全量升级命令
 ```
+
+#### 7.5.6 DDL 权威与实现漂移（R-9）
+
+**§7.1–§7.3 的 DDL 是唯一权威**；0016 迁移与 SQLAlchemy 模型必须向本册对齐，**不得反向修改本册去迁就实现**。以下漂移在冻结后由实现任务修正，本册只登记、不改迁移：
+
+| 对象 | 本册 DDL | 当前 0016/模型 | 处置 |
+|---|---|---|---|
+| `ai_api_key.id/owner_id/rotated_from_id` | `BIGINT UNSIGNED` | `sa.BigInteger()`（有符号） | 迁移改 `mysql.BIGINT(unsigned=True)` |
+| `ai_api_key.key_prefix/key_hash` | `VARCHAR/CHAR ... ascii_bin` | 无 `ascii`/`ascii_bin` | 迁移补 charset/collation |
+| `ai_api_key.updated_at` | `ON UPDATE CURRENT_TIMESTAMP` | 仅 `server_default` | 迁移/模型补 `onupdate` |
+| `ai_vector_sync_job.id/doc_id/class_id` | `BIGINT UNSIGNED` | `sa.BigInteger()`（有符号） | 迁移改 unsigned |
+| `ai_vector_sync_job.attempts/chunk_total/chunk_done/cursor_index` | `INT UNSIGNED` | `sa.Integer()`（有符号） | 迁移改 `mysql.INTEGER(unsigned=True)` |
+| `ai_vector_sync_job.collection` | `VARCHAR(64) ascii_bin` | 无 collation | 迁移补 |
+| `ai_vector_sync_job.updated_at` | `ON UPDATE CURRENT_TIMESTAMP` | 仅 `server_default` | 迁移/模型补 `onupdate` |
+| `ai_tool_call_log.id/subject_id/api_key_id` | `BIGINT UNSIGNED` | 迁移 `sa.BigInteger()`；模型已 unsigned | 迁移对齐模型/本册 |
+| `ai_tool_call_log.elapsed_ms` | `INT UNSIGNED` | `sa.Integer()`（有符号） | 迁移改 unsigned |
+| `ai_tool_call_log.created_at` | `DATETIME NOT NULL`，应用写 UTC | `server_default=CURRENT_TIMESTAMP` | 去掉 DB 默认，网关显式写 UTC |
+
+> 本册不改 `0016_m0_mcp_foundation.py`、不改模型；上述修正进入实现任务并在冻结验收时复核 `SHOW CREATE TABLE`。若实现与 DDL 冲突，以本册为准。
 
 ### 7.6 配置新增
 
@@ -1623,7 +1741,7 @@ AI_AUDIT_RETENTION_DAYS=180
 3. 重启 api；确认 `/health` 的 qdrant 状态符合开关；
 4. 启动 `mcp-gateway`；确认 `/mcp/health`；
 5. 运维 CLI 签发 1 个教师测试 Key；
-6. `initialize → tools/list → tools/call` 冒烟；
+6. `initialize`（免 Key）→ `tools/list`（带 Key）→ `tools/call`（带 Key）冒烟；
 7. 上传小文档 → 查 `vector_id`、Qdrant 点数、`knowledge_search` 命中；
 8. 跨班用例：A/B 两班同文，B Key 调 A `class_id` → 40302 + 审计 denied；
 9. 打开 shadow 或抽样，记录命中/耗时，再决定是否接入 M1。
@@ -1664,7 +1782,7 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 | AC-M0-01 | 模型固定 `embedding-3`，请求 `dimensions=1024`，响应每条恰好 1024 维 | 假 provider 断言请求体；真冒烟打印长度；改 2048 必须走新 collection 而非运行参数 | — |
 | AC-M0-02 | 单次 HTTP 最多 32 条；入参顺序与返回顺序一致；空列表返回空且零请求 | 33 条切成 2 批；打乱文本比对；mock 计数 | [幂等] |
 | AC-M0-03 | 写 10s/2 retry、查 3s/0 retry；连续 3 次失败熔断 60s，半开仅 1 探针 | mock 超时/429/5xx；断言调用次数与等待；断言 query 不重试 | [降级] |
-| AC-M0-04 | 单条 embed 文本 ≤1000 字符；查询 ≤500；超长拒绝而非静默截断查询 | 1000/1001；500/501；返回 43005 | — |
+| AC-M0-04 | 单条 embed 文本 >1000 截断到 1000 并记 `original_len`；查询 >500 截断到 500 并记 `original_len`；空文本拒绝；**超长不返回 43005** | 1000/1001；500/501；断言 embed `original_len`、query `original_len/query_truncated`；空串 43005 | — |
 | AC-M0-05 | 维度/NaN/Inf/零向量/条数不符 → 整批失败，不写任何点 | 假 provider 注入坏向量；Qdrant 点数 0 | [幂等] |
 | AC-M0-06 | 不允许跨模型回退：失败只回关键词，不得换另一 embedding 模型写入 | 配置仅 1 个 provider；断言无第二模型请求 | [降级] |
 | AC-M0-07 | 日志不含正文、向量、key、邮箱、手机号、文件路径 | 捕获日志检索；构造敏感文本 | [审计] |
@@ -1682,7 +1800,7 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 | 编号 | 验收项 | 测试要点 | 类别 |
 |---|---|---|---|
 | AC-M0-11 | 分块固定 800/100，步长 700；切片元数据 `chunk_index` 从 0 连续；正文规范后长度 ≤800 | 构造 1700 字文档；断言边界/数量/重叠 100 | — |
-| AC-M0-12 | 仅 `knowledge_doc.status=2` 的提交后切片可索引；解析失败 status=3 不产生点、不产生 job | 破坏 parser；Qdrant 0 点 | [幂等] |
+| AC-M0-12 | 仅 `knowledge_doc.status=2` 的提交后切片可索引；解析失败 status=3 不产生点、不产生 job；0 个可索引切片 → job `skipped`、不产生点、不重试 | 破坏 parser；空文档；Qdrant 0 点；job 状态断言 | [幂等] |
 | AC-M0-13 | point id = `knowledge_chunk.id`；成功批回填 `vector_id=str(id)`；payload 含 `chunk_hash` | 检查点 id 与 DB vector_id 一一对应 | [幂等] |
 | AC-M0-14 | 相同文档重复 `--resume`：已非空 vector_id 不重复 embed；点数不增；embedding 调用数 0（全部已索引） | mock 计数；Qdrant count 前后相等 | [幂等] |
 | AC-M0-15 | 正文改变但 id 不变（构造脏数据）：同 point id 覆盖，点数不增；hash 变 | 手改 content → reindex；count 不变、payload hash 变 | [幂等] |
@@ -1705,28 +1823,26 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 | AC-M0-27 | `VECTOR_INDEX_ENABLED=false`：上传/删除不连 Qdrant、不写 job、不写 vector_id；检索 `mode=keyword/degraded=false`；health qdrant=`skipped` | 关闭开关；mock Qdrant 0 调用 | [降级][幂等] |
 | AC-M0-28 | 现有 QQ `retrieve_chunks` M0 不改行为；新 `retrieve` 为旁路；shadow 开启只记日志不改返回 | 原有 bot 测试全绿；shadow mock 断言 | — |
 
-### 9.5 三层权限与越权（29–35）
+### 9.5 三层权限与越权（29–35；AC-32/34 归 M1，见 9.9）
 
 | 编号 | 验收项 | 测试要点 | 类别 |
 |---|---|---|---|
-| AC-M0-29 | 学生 personal scope 的 `subject_id` 只来自 JWT；`class_ids` 只来自激活 enrollment；请求带 `student_id/subject_id` → 拒绝 43006（REST 侧 40301+审计 denied） | 构造参数；换 token 查他人 | [越权] |
-| AC-M0-30 | 教师 management scope 的 `subject_id` 只来自鉴权；`class_id` 必须 ∈ Key 班 ∩ 自有 active 班；交集为空 → 40302 | 跨教师班；Key 无该班；伪造 class_id | [越权] |
+| AC-M0-29 | 学生 personal scope 的 `subject_id` 只来自 JWT；`class_ids` 只来自激活 enrollment；请求带 `class_id/student_id/subject_id` → 43006；请求他人个人域 → 43003（仅 M1 个人域；M0 无入口，服务层单测） | 构造参数；换 token 查他人 | [越权] |
+| AC-M0-30 | 教师 management scope 的 `subject_id` 只来自鉴权；`class_id` 必须 ∈ Key 班 ∩ 自有 active 班；交集为空 → 40302；多班 Key 缺 `class_id` → 43008；`paper_id` 越班 → 43006；五工具均经 `visible_scope()`，tools 内无直接 `SubjectScope(` 构造 | 跨教师班；Key 无该班；伪造 class_id；多班 Key 缺省；他班 paper_id；grep | [越权] |
 | AC-M0-31 | 任意深度出现禁止键（对象/数组/嵌套）→ 43006，handler 0 调用；非法字段值不入日志 | 嵌套 `{a:[{student_id:2}]}`；捕获异常 | [越权] |
-| AC-M0-32 | 角色不符 → 40301；班级不符 → 40302；归档班 → 40305；均使用泛化文案，不泄露班是否存在 | 学生调教师工具；教师调非自有；归档班 | [越权] |
-| AC-M0-33 | 停用主体/吊销 Key/过期 Key → 401/403；状态恢复不自动复活已吊销 Key；移出班级后旧 Key 对该班 40302 | DB 改状态后立即再调；无缓存窗口 | [越权] |
-| AC-M0-34 | M0 不签发学生 Key（`MCP_ALLOW_STUDENT_KEYS=false`）；手工插入 student Key 也 43003；教师 Key 必含 ≥1 自有班 | CLI 拒绝；DB 插入拒绝；签发校验 | [越权] |
+| AC-M0-33 | 停用主体/吊销 Key/过期 Key → 401/403（43002）；状态恢复不自动复活已吊销 Key；移出班级后旧 Key 对该班 40302 | DB 改状态后立即再调；无缓存窗口 | [越权] |
 | AC-M0-35 | `tools/list` 只返回 5 工具；JSON Schema 所有 object `additionalProperties=false`；不含 handler/SQL/表名/路径/环境变量 | 抓包递归扫描；描述检索 | [越权] |
 
 ### 9.6 MCP 网关与工具（36–43）
 
 | 编号 | 验收项 | 测试要点 | 类别 |
 |---|---|---|---|
-| AC-M0-36 | `initialize` 返回允许协议版本、`tools.listChanged=false`；无 session id；未知版本 -32602/43005 | 真 JSON-RPC；两次请求无状态 | — |
-| AC-M0-37 | `tools/list` 无鉴权 → 401；有鉴权成功；`ping/notifications/initialized` 符合子集；未知 method -32601/43004 | 方法矩阵 | [降级] |
+| AC-M0-36 | `initialize`/`ping`/`notifications/initialized` **不需 API Key** 即可成功；`initialize` 返回允许协议版本、`tools.listChanged=false`、无 session id；未知版本 -32602/43005 | 无 Key 真 JSON-RPC；两次请求无状态 | — |
+| AC-M0-37 | `tools/list` 无 Key → 43001/401，有 Key 成功；`tools/call` 无 Key → 43001；`ping` 无 Key 成功；未知 method -32601/43004 | 方法 × Key 矩阵 | [降级] |
 | AC-M0-38 | `tools/call` 5 个工具 schema 校验：缺必填、超界、额外字段、数组/对象类型错 → 43005；handler 0 调用 | 参数 fuzz | [越权] |
 | AC-M0-39 | `tools/call` 未知工具 → 43004；工具异常 → `isError=true` + 43009/43008，无堆栈/SQL；超时 → 43010 | mock handler raise/sleep | [降级] |
 | AC-M0-40 | 5 个工具均只读：静态扫描 handler 无 INSERT/UPDATE/DELETE/DDL/commit；无 Text2SQL/任意 SQL 入参；业务库行数前后一致 | 扫描 + 运行计数 + 代码审 | [越权] |
-| AC-M0-41 | 工具返回不含邮箱/手机号/token/file_path/完整正文；`excerpt<=500`、`stem_excerpt<=120`；学生无他人数据、无排名 | 逐工具抓包扫描；边界长文 | [越权] |
+| AC-M0-41 | 工具返回不含邮箱/手机号/token/file_path/完整正文；`excerpt<=500`、`stem_excerpt<=120`；学生面（M1）无他人数据、无排名 | 逐工具抓包扫描；边界长文 | [越权] |
 | AC-M0-42 | 分钟 60/日 2000 限流：第 61 次 43007/429；日配额命中 43007；未知工具也计数；Redis 故障退进程内不失效鉴权 | 并发打点；断 Redis | [降级] |
 | AC-M0-43 | 请求体 >64KiB → 413；非 JSON → 415；batch 数组/-32700/坏结构 → 对应 JSON-RPC 码 + 43005；不写工具审计；响应头 X-Request-Id 存在 | 协议健壮性 | — |
 
@@ -1734,20 +1850,29 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 
 | 编号 | 验收项 | 测试要点 | 类别 |
 |---|---|---|---|
-| AC-M0-44 | 每个鉴权通过的 `tools/call`（ok/denied/error/timeout）恰好 1 行审计；字段齐全、`entry=mcp`、`confirm_result=none`、`subject_*` 来自 Key、`elapsed_ms>=0` | 5 工具 × 3 状态；行数 1:1；字段断言 | [审计] |
+| AC-M0-44 | 每个鉴权通过的 `tools/call`（ok/denied/error/timeout）恰好 1 行审计；字段齐全、`entry=mcp`、`confirm_result=none`、`subject_*` 来自 Key、`elapsed_ms>=0`、`created_at` 为 UTC naive | 5 工具 × 3 状态；行数 1:1；字段/时区断言 | [审计] |
 | AC-M0-45 | 审计不存 args/result 原文；仅 `args_digest/result_digest`（`sha256:` 前缀）、`scope_snapshot` 无正文；禁止键请求也仅存字段名 | 构造敏感参数；SELECT 全列扫描；日志扫描 | [审计][越权] |
 | AC-M0-46 | 审计写失败 fail-closed：返回 503/43008，不返回工具数据；服务端日志含 request_id/tool/status；不静默成功 | 审计表只读/断开；成功 handler | [审计][降级] |
-| AC-M0-47 | 保留期 180 天：清理命令删 `created_at < cutoff`，不删新行；分批 5000；TTL 可配置 30..3650 | 造 181/179 天行；执行命令；计数 | [审计] |
+| AC-M0-47 | 保留期 180 天：按 UTC cutoff 删 `created_at < cutoff`，不删新行；分批 5000；TTL 可配置 30..3650 | 造 181/179 天行；执行命令；计数；UTC/本地边界 | [审计] |
 
 ### 9.8 迁移与部署（48–50）
 
 | 编号 | 验收项 | 测试要点 | 类别 |
 |---|---|---|---|
-| AC-M0-48 | 0016 只建 3 表；`down_revision=0014`；0015 未被升级、未被修改；`alembic heads` 两个 head | 空库升级；版本表；`git diff 0015` 为空 | [幂等] |
-| AC-M0-49 | 显式 `upgrade 0016_m0_mcp_foundation` 成功；`upgrade head` 在多 head 下被禁止/失败；`downgrade 0014` 只删 3 表，0014 业务数据不变；需 `DOWNGRADE_ALLOWED` | CI 脚本；SQLite/MySQL；表/行计数 | [幂等] |
+| AC-M0-48 | 0016 只建 3 表；`down_revision=0014`；`0015.down_revision=0016`；0015 的 DDL 内容不变；`alembic heads` 恰好只有 0015；0015 未执行 | 空库升级；版本表；0015 upgrade/downgrade 体哈希对比；heads 集合 | [幂等] |
+| AC-M0-49 | 显式 `upgrade 0016_m0_mcp_foundation` 成功；不带 revision 的全量升级被 CI 禁止；`downgrade 0014` 只在 0015 未执行时删 3 表，0014 业务数据不变；需 `DOWNGRADE_ALLOWED` | CI 脚本；SQLite/MySQL；表/行计数 | [幂等] |
 | AC-M0-50 | compose `mcp-gateway`：无宿主端口、无 uploads 卷、健康检查可用；`MCP_KEY_PEPPER` 不出现在镜像/仓库/日志；`VECTOR_INDEX_ENABLED` 成对校验；构建后 `docker compose config` 无明文密钥 | 配置渲染；grep；镜像 history | [审计] |
 
-**合计 50 条。** 四类覆盖：越权 20、降级 14、幂等 11、审计 8（多标签重复计，按主标签统计合计 50）。
+### 9.9 M1 归属（M0 不判定；编号保留）
+
+> R-2：以下两条在 M0 无学生可调用入口，不可达；**保留编号，归 M1 判定**，不得删除或改号。M0 只判定教师 Key 的角色/班级/scope 用例（见 AC-30/31/33/35）。
+
+| 编号 | 验收项 | 测试要点 | 类别 |
+|---|---|---|---|
+| AC-M0-32 | **M1 判定（M0 不判定）**：角色不符 → 40301；个人域跨主体 → 43003；班级不符 → 40302；归档班 → 40305；均使用泛化文案，不泄露班是否存在 | M1 学生入口调教师工具；学生读他人个人域；教师调非自有；归档班 | [越权]（M1） |
+| AC-M0-34 | **M1 判定（M0 不判定）**：学生 Key/学生个人域凭证策略按 M1 契约；M0 不签发学生 Key 且无学生工具入口 | M1 契约测试；M0 侧只断言“无入口/签发 CLI 拒绝” | [越权]（M1） |
+
+**合计 50 条。** 分类覆盖（按主标签、多标签不重复计）：**越权 14、降级 12、幂等 12、审计 6、无标签 6**，合计 50。带次标签的 AC（如 AC-18「幂等+审计」、AC-22「降级+越权」、AC-27「降级+幂等」、AC-45「审计+越权」、AC-46「审计+降级」）只计入主标签。
 
 ---
 
@@ -1759,7 +1884,7 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 |---|---|---|---|---|---|
 | R-01 | B 段脚手架 audit 字段与总册冲突 | 审计不可用/双口径 | 直接合并 B 稿 | 0016 重写，按 §7.2；双审核对字段清单 | 保留旧表导出，重跑 0016 |
 | R-02 | B 段 raw `request_json/response_json` 存正文 | 隐私泄漏 | 未改字段就上线 | 删除列/停止写入；只存摘要；AC-M0-45 | 停网关，清表，重签 Key |
-| R-03 | 0015 未解锁 + 0016 双 head | 部署误执行 0015 | `upgrade head` | 显式 revision；CI 断言；README 标注 | 立即 `downgrade 0014`（高风险）→ 首选备份恢复 |
+| R-03 | 0015 未解锁但已成为链尾 | 部署误推进到 0015 | 不带 revision 的全量升级 | 固定 `upgrade 0016`；CI 断言 heads=0015 且 current=0016；README 标注 | 先停服务、备份，按 0015 自己的回滚方案处理，再降 0016 |
 | R-04 | 1024 维召回不足 | 答非所问 | 真实课程语料 | B1/20 query 评估；阈值可调；shadow 对比 | 升 collection v2 + 全量重嵌；不改旧 collection |
 | R-05 | 嵌入供应商限流/费用 | 上传慢、检索降级 | 大文档/峰值 | 批量 32、仅上传/查询、无缓存 M0；预算 3s；熔断 | 关 `VECTOR_INDEX_ENABLED`，关键词兜底 |
 | R-06 | 写入阻塞上传 | 上传超时 | 5000 chunks | 30s/文档预算，超出转 pending；CLI 重跑 | 关开关；同步上传变纯解析 |
@@ -1788,11 +1913,11 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 | V-M0-01 | `embedding-3` 单请求真实上限（32 条是否安全） | 批大小/限流 | 分批 8/16/32/64 压测，记录 429/延迟 | 32 为保守值，待 B1 补测 |
 | V-M0-02 | 800 字切片 + 1024 维在真实课程文档的 top1/top3 命中 | 阈值 0.35 | 20 个真实 query，人工标注相关切片，算 hit@1/hit@3 | 待评估，不阻塞 M0 |
 | V-M0-03 | Qdrant v1.12.4 alias API 在现有镜像的确切行为 | 建库/切换 | 容器内 `POST /collections/aliases` 冒烟 | 文档支持；待实测 |
-| V-M0-04 | 开发库 0016 脚手架是否已有不可丢数据 | 重置 vs 0017 | `SELECT COUNT(*) FROM ai_tool_call_log`；备份 | 预计为空/测试；待 B 确认 |
+| V-M0-04 | 开发库是否仍 stamp 旧 `0016_ai_tool_call_log`，以及是否已有不可丢审计数据 | 重置 vs 0017 | `SELECT COUNT(*) FROM ai_tool_call_log`；查 `alembic_version`；备份 | 预计为空/测试；按 §7.5.2 先恢复旧文件降级，或重建开发库 |
 | V-M0-05 | `Student.class_id` 在 0015 后残留引用清单 | M0 不得新增 | `grep -rn "student.class_id\\|Student.class_id" backend/app` | 已知 2 处兼容；待第 0 段清理 |
-| V-M0-06 | 审计表 180 天保留期合规确认 | 清理策略 | 指挥官/合规确认 | 建议 180；待裁决 |
+| V-M0-06 | 审计表 180 天保留期合规确认 | 清理策略 | 指挥官/合规确认 | 建议 180；待裁决；cutoff 按 UTC |
 | V-M0-07 | M3 对外是否走反向代理 + TLS + IP 白名单 | M0 部署 | M3 方案 | M0 不发布公网 |
-| V-M0-08 | 学生 MCP Key 是否未来开放 | scope/矩阵 | 指挥官裁决 DQ-01 | M0 关闭 |
+| V-M0-08 | 学生 MCP Key 是否开放 | scope/矩阵 | DQ-01 已裁决 A | **M0 不开放且无学生入口**；M1 学生个人域另立契约 |
 | V-M0-09 | MySQL 版本是否 ≥8.0.16（CHECK 生效） | DDL 约束 | `SELECT VERSION()` | 部署检查；5.7 无法建表，必须升级至 8.0+ |
 | V-M0-10 | 多 worker 下 alias ensure 并发 | 启动稳定性 | 2 workers 同时冷启动 | 已设计“已存在”兜底；待实测 |
 
@@ -1802,8 +1927,8 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 
 | 编号 | 问题 | 方案 A | 方案 B | 建议 |
 |---|---|---|---|---|
-| DQ-01 | 总册 §4.3 学生 MCP ✅ vs §1.1 不做学生侧开放 | M0 只签发教师 Key；学生 MCP 保持矩阵“远期” | M0 即支持学生 Key（个人域） | **A**；减少越权面，学生走 M1 悬浮球 |
-| DQ-02 | 0016 已被 B 段脚手架占用且开发库已执行 | 重写 0016 为 3 表，开发库降级重跑（本文默认） | 保留 0016，新增 0017 增补/改列 | **A**（未提交、无生产数据）；若有数据选 B |
+| DQ-01 | 总册 §4.3 学生 MCP ✅ vs §1.1 不做学生侧开放 | M0 只签发教师 Key；M0 无学生工具入口；学生个人域归 M1 REST/SSE | M0 即支持学生 Key（个人域） | **A（已裁决）**；减少越权面；M1 另立学生契约 |
+| DQ-02 | 旧 0016 脚手架已被移除/开发库可能仍 stamp 旧 revision | 单链 0014→0016→0015；开发库按 §7.5.2 重置（本文默认） | 保留旧数据，DBA 映射后 stamp 0016，再新增 0017 增补 | **A**（未提交、无生产数据）；若有不可丢数据选 B |
 | DQ-03 | 任务包审计字段 vs 总册冻结字段 | 以总册为准，任务包字段做映射 | 双列并存兼容 | **A**；双列会制造 raw 副本与口径分裂 |
 | DQ-04 | 新增 `ai_vector_sync_job` 第三张表 | 建表，落断点/重试 | 不建表，仅靠 `vector_id NULL` + 日志 | **A**；无 job 无法区分失败原因与删除重试 |
 | DQ-05 | Qdrant 客户端依赖 | raw httpx（本文） | 新增 `qdrant-client` 锁定版本 | **A**；M0 只用 4 个 HTTP 动作，供应链最小 |
@@ -1818,23 +1943,24 @@ M0 **无前端页面、无路由、无组件改动**。理由：悬浮球与工�
 | 版本 | 日期 | 编号 | 变更 |
 |---|---|---|---|
 | v1.0-candidate | 2026-11-27 | — | 首版候选：Embedding 1024、Qdrant alias、写入管线/断点、retrieve/scope、MCP 网关、5 只读工具、审计 DDL、0016 迁移、50 AC、B 段对齐与 8 项待裁决 |
+| v1.1-candidate | 2026-11-27 | R-0～R-11；P2-1～P2-9 | **P0 1 项、P1 11 项、P2 9 项**：迁移改单链 `0014→0016→0015` 且 0015 不执行（R-0）；错误码三分工 40301/43006/43003（R-1）；AC-32/34 移 M1、M0 不判定（R-2）；initialize/ping 免 Key（R-3）；多班 Key 缺 `class_id`→43008（R-4）；审计 UTC（R-5）；envelope `Z`（R-6）；`visible_scope()` 唯一入口（R-7）；审计从 M0 写入并登记总册 §3.4 旧句待冻结时订正（R-8）；DDL 权威与实现漂移表（R-9）；超长截断+`original_len`（R-10）；M0 无学生工具入口（R-11）。P2：43xxx 现状订正、AC 分类重计、Redis 分区、错误码段表、43008/50301 边界、`skipped` 转移、学生 Key 表述清理、AC-04 边界、`paper_id` 越班→43006 |
 
 ---
 
 ## 附录 A：错误码与 scope 速查
 
-### A.1 新增错误码
+### A.1 错误码（M0 语义；含代码已存在需重定义项）
 
 | 码 | HTTP | 语义 |
 |---|---|---|
 | 43001 | 401 | 缺少 API Key |
-| 43002 | 401 | API Key 无效/过期/吊销 |
-| 43003 | 403 | Key 主体不可用/学生 Key 关闭 |
+| 43002 | 401 | API Key 无效/过期/吊销/主体停用 |
+| 43003 | 403 | 个人域跨主体（M1；M0 无入口） |
 | 43004 | 404 | 工具不存在（JSON-RPC -32601 时同业务码） |
 | 43005 | 422 | 参数/协议/深度/批量不合法 |
-| 43006 | 403 | 入参含主体 ID 或越权字段 |
+| 43006 | 403 | scope 不足：缺功能 scope/越权字段/`paper_id` 越班 |
 | 43007 | 429 | 分钟限流/日配额 |
-| 43008 | 503 | 依赖不可用/审计写失败 |
+| 43008 | 503 | 多班缺 `class_id`/依赖不可用/审计写失败 |
 | 43009 | 500 | 网关内部错误 |
 | 43010 | 504 | 工具调用超时 |
 
@@ -1851,7 +1977,7 @@ knowledge:read
 class:<id>          # 正整数；不含 *；必须是教师自有 active 班
 ```
 
-学生 Key（未来）同资源 token + 恰好 1 个 `class:<id>`；M0 不签发。
+学生个人域凭证/scope 属 M1，另立契约；**M0 不签发学生 Key，也不定义学生 MCP scope token**。
 
 ---
 
@@ -1859,7 +1985,7 @@ class:<id>          # 正整数；不含 *；必须是教师自有 active 班
 
 | # | 现状 | 定稿要求 | 证据 |
 |---|---|---|---|
-| B-01 | `0016_ai_tool_call_log` 只建 1 表 | 改 `0016_m0_mcp_foundation`，建 3 表 | `alembic heads/current` |
+| B-01 | 旧 `0016_ai_tool_call_log` 已移除 | 确认 `0016_m0_mcp_foundation` 建 3 表、down 0014；0015 依赖 0016 但不执行 | `alembic heads/current` |
 | B-02 | audit 有 `request_json/response_json` | 删除；只存 `args_digest/result_digest` | `SHOW CREATE TABLE` |
 | B-03 | audit 字段 `trace_id/caller_role/caller_id/class_id/latency_ms` | 冻结字段 `subject_role/subject_id/entry/tool_name/args_digest/result_digest/scope_snapshot/confirm_result/status/error_code/elapsed_ms/api_key_id/request_id/degraded/created_at` | 字段清单 |
 | B-04 | `entry` 无、`confirm_result` 无 | 补列 + CHECK | DDL |
@@ -1869,11 +1995,11 @@ class:<id>          # 正整数；不含 *；必须是教师自有 active 班
 | B-08 | `chunk_id` 重复 `knowledge_id` | 只保留 `knowledge_id`（对外可叫 chunk_id） | payload |
 | B-09 | 未回填 `knowledge_chunk.vector_id` | 每批成功后回填 | DB 查询 |
 | B-10 | 无 `ai_api_key` | 建表 + HMAC + scope 校验 + 教师签发 CLI | DDL/CLI |
-| B-11 | 无 `ai_vector_sync_job` | 建表 + 状态机 | DDL |
-| B-12 | 无 `retrieval` 正式 service | 新增 `retrieve/build_scope`，QQ 不切 | 单测 |
+| B-11 | 无 `ai_vector_sync_job` | 建表 + 状态机（含 `skipped` 条件） | DDL |
+| B-12 | 无 `retrieval` 正式 service | 新增 `retrieve/visible_scope`，QQ 不切 | 单测 |
 | B-13 | 无 MCP 网关 | 新增 `app/mcp_gateway` + compose 服务 | 启动/冒烟 |
 | B-14 | embedding 无重试/熔断 | 按 §1.3 补齐 | 测试 |
-| B-15 | 无 43xxx 错误码 | 追加 §5.5 十个 | 枚举 |
+| B-15 | 43xxx 已存在，43003/43006 为旧语义 | 按 §5.5 重定义/改名；不得保留旧语义 | 枚举 |
 | B-16 | 无 AC/双审 | 本册 50 AC + 双审 | 报告 |
 
 ---
@@ -1900,8 +2026,8 @@ class:<id>          # 正整数；不含 *；必须是教师自有 active 班
 | Redis Key | `backend/app/utils/cache_keys.py` |
 | 配置 | `backend/app/config.py:14-229` |
 | 错误码 | `backend/app/exceptions.py:7-80` |
-| 迁移 0014/0015 | `backend/alembic/versions/0014_account_email_enrollment.py`、`0015_drop_legacy_class_columns.py` |
-| B 段脚手架 | `backend/alembic/versions/0016_ai_tool_call_log.py`、`backend/app/models/ai_tool_call_log.py` |
+| 迁移 0014/0015/0016 | `backend/alembic/versions/0014_account_email_enrollment.py`、`0015_drop_legacy_class_columns.py`、`0016_m0_mcp_foundation.py` |
+| B 段脚手架 | `backend/app/models/ai_tool_call_log.py`（旧 `0016_ai_tool_call_log.py` 已移除） |
 | compose | `deploy/docker-compose.yml` |
 | Qdrant 镜像 | `deploy/docker-compose.yml:41` |
 
@@ -1921,7 +2047,7 @@ class:<id>          # 正整数；不含 *；必须是教师自有 active 班
 8. `scores` 教师返回学生姓名是否超出管理域最小必要？是否需默认脱敏？
 9. 审计字段“只存摘要”是否足以排障？是否需允许受控原文抽样（本册默认否）？
 10. 43001..43010 与既有 4xxxx 是否冲突？HTTP/JSON-RPC 双层映射是否清晰？
-11. 0016 双 head 与 `upgrade head` 禁令是否可执行？CI 断言是否足够？
+11. 单链 `0014→0016→0015` 且 0015 未执行，CI 断言 heads/current/DDL 哈希是否足够？
 12. B 段脚手架重置/增量两条路径的取舍是否需指挥官现在裁决？
 13. 学生 MCP 不开放与总册 §4.3 矩阵的冲突是否需改总册？
 14. `MCP_KEY_PEPPER` 轮换=全量重签的运维成本是否可接受？
@@ -1939,9 +2065,9 @@ class:<id>          # 正整数；不含 *；必须是教师自有 active 班
 ```text
 # 1. 迁移
 cd backend
-alembic heads                       # 期望 0015 + 0016 两个 head
+alembic heads                       # 期望只有 0015_drop_legacy_class_columns
 alembic upgrade 0016_m0_mcp_foundation
-alembic current                     # 期望 0016，且无 0015
+alembic current                     # 期望 0016；0015 未执行
 
 # 2. 表结构
 SHOW CREATE TABLE ai_api_key;
@@ -1951,20 +2077,20 @@ SHOW CREATE TABLE ai_vector_sync_job;
 # 3. 签发教师 Key（CLI 输出一次明文，不入日志）
 python -m app.tools.mcp_key issue --teacher-id <id> --class-id <id> --name smoke --expires-days 1
 
-# 4. MCP 握手 / 列表
-POST /mcp  initialize
-POST /mcp  notifications/initialized
-POST /mcp  tools/list              # 5 个；schema 无泄漏
+# 4. MCP 握手 / 列表（initialize/ping 免 Key；tools/* 需 Key）
+POST /mcp  initialize                                      # 无 X-API-Key
+POST /mcp  notifications/initialized                       # 无 X-API-Key
+POST /mcp  tools/list  (X-API-Key: <KEY>)                  # 5 个；schema 无泄漏
 
 # 5. 越权
-POST /mcp  tools/call knowledge_search {"class_id": <非本班>, "query": "光合作用"}
+POST /mcp  tools/call knowledge_search (X-API-Key: <KEY>) {"class_id": <非本班>, "query": "光合作用"}
 # 期望 40302；审计 denied
 
-POST /mcp  tools/call wrong_questions {"class_id": <本班>, "student_id": 999}
+POST /mcp  tools/call wrong_questions (X-API-Key: <KEY>) {"class_id": <本班>, "student_id": 999}
 # 期望 43006；审计 denied；handler 未执行
 
 # 6. 正常检索
-POST /mcp  tools/call knowledge_search {"class_id": <本班>, "query": "光合作用", "top_k": 3}
+POST /mcp  tools/call knowledge_search (X-API-Key: <KEY>) {"class_id": <本班>, "query": "光合作用", "top_k": 3}
 # 期望 items>0，score 降序，无跨班
 
 # 7. 审计

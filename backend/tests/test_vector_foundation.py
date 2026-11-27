@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.models.ai_tool_call_log import AiToolCallLog
 from app.services import vector_service
+from app.services.retrieval.service import ScopeError, SubjectScope, retrieve
 from app.services.llm.embedding import EmbeddingClient
 from app.services.llm.errors import LLMError
 
@@ -78,6 +79,39 @@ def test_upsert_and_search_class_filter():
         "chunk_index", "source_type", "chunk_hash", "indexed_at",
     }
     assert "content" not in payload
+
+
+def test_retrieval_cross_class_and_subject_scope():
+    store = FakeStore()
+    chunks = [
+        {"id": 1, "chunk_index": 0, "content": "同文"},
+        {"id": 2, "chunk_index": 0, "content": "同文"},
+    ]
+    # class 95/96 同文；payload subject_id 分别 2/3
+    vector_service.upsert_chunks([chunks[0]], doc_id=7, class_id=95, subject_id=2, embedder=EmbeddingClient([FakeProvider()]), store=store)
+    vector_service.upsert_chunks([chunks[1]], doc_id=8, class_id=96, subject_id=3, embedder=EmbeddingClient([FakeProvider()]), store=store)
+    # FakeStore 的 payload 没有 source_type? 加上便于 retrieval 过滤
+    for point in store.points.values():
+        point["payload"]["source_type"] = "knowledge_doc"
+    result = retrieve(
+        "同文",
+        SubjectScope(role="teacher", subject_id=2, class_ids=(95,), layer="management"),
+        store=store,
+        embedder=EmbeddingClient([FakeProvider()]),
+    )
+    assert [item["class_id"] for item in result.items] == [95]
+    personal = retrieve(
+        "同文",
+        SubjectScope(role="student", subject_id=1, class_ids=(95,), layer="personal"),
+        store=store,
+        embedder=EmbeddingClient([FakeProvider()]),
+    )
+    assert personal.items == []
+    try:
+        retrieve("x", SubjectScope(role="teacher", subject_id=2, class_ids=(), layer="management"), store=store, embedder=EmbeddingClient([FakeProvider()]))
+        raise AssertionError("scope should be rejected")
+    except ScopeError:
+        pass
 
 
 def test_ai_tool_call_log_write_and_query(client):
