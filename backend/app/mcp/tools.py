@@ -13,6 +13,7 @@ from app.models.class_enrollment import ClassEnrollment
 from app.models.paper import Paper
 from app.models.question import Question
 from app.services.retrieval.service import RetrievalResult, SubjectScope, retrieve
+from app.utils.time import iso_utc
 
 
 def _excerpt(text: str, limit: int) -> str:
@@ -67,7 +68,7 @@ def papers(db: Session, scope: SubjectScope, class_id: int) -> dict[str, Any]:
                 "paper_id": row.id,
                 "title": row.title[:120],
                 "status": row.status,
-                "due_at_utc": row.due_at.isoformat() + "Z" if row.due_at else None,
+                "due_at_utc": iso_utc(row.due_at),
             }
             for row in rows
         ],

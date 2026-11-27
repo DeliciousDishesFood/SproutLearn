@@ -271,7 +271,7 @@ M-A（账号主体 / enrollment / 会话激活班级）
 | `lock:` | 分布式锁 | `lock:parse:{doc_id}` |
 | `bot:` | 机器人会话 | `bot:chat:{openid}` |
 | `ask:` | 小芽配额 | `ask:sprout:daily:{student_id}:{date}` |
-| `ai:` | 悬浮助手配额 | `ai:assistant:daily:{subject_id}:{date}` |
+| `ai:` | 悬浮助手配额 | `ai:assistant:daily:{role}:{subject_id}:{date}` |
 | `mcp:` | MCP 网关限流 | `mcp:rate:{api_key_id}:{minute}` |
 
 #### 3.3.3 强制规则
@@ -393,7 +393,7 @@ M-A（账号主体 / enrollment / 会话激活班级）
 |---|---|---|
 | 凭证 | `Authorization: Bearer <JWT>` | `X-API-Key` + scope |
 | 主体来源 | `CurrentUser.user_id` | API Key 绑定的 `subject_id` |
-| 限流键 | `ai:assistant:daily:{subject_id}:{date}` | `mcp:rate:{api_key_id}:{minute}` |
+| 限流键 | `ai:assistant:daily:{role}:{subject_id}:{date}` | `mcp:rate:{api_key_id}:{minute}` |
 | 审计 `entry` | `floating` | `mcp` |
 | 工具实现 | 同一个 service 函数 | 同一个 service 函数 |
 

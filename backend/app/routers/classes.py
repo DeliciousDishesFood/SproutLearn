@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -11,6 +12,7 @@ from app.middleware import rate_limit
 from app.middleware.rate_limit import client_ip
 from app.schemas.auth import StudentJoinRequest
 from app.schemas.class_ import ClassCreateRequest, StudentStatusRequest
+from app.models.attempt import Attempt
 from app.services import class_service, enrollment_service, password_service
 from app.utils import cache_keys
 from app.utils.response import success
@@ -199,6 +201,33 @@ def reset_invite_code(
         cache_keys.rate_invite_reset_key(class_id), _settings.rate_limit_invite_reset
     )
     return success(class_service.reset_invite_code(db, current, class_id))
+
+
+@router.get("/{class_id}/scores")
+def class_scores(
+    class_id: int,
+    current: CurrentUser = Depends(require_teacher),
+    db: Session = Depends(get_db),
+):
+    class_service.require_owned_class(db, class_id, current.user_id)
+    count, rate = (
+        db.query(
+            func.count(Attempt.id),
+            func.avg(Attempt.total_score / func.nullif(Attempt.full_score, 0)),
+        )
+        .filter(
+            Attempt.class_id == class_id,
+            Attempt.status.in_(("submitted", "graded")),
+        )
+        .first()
+    ) or (0, None)
+    return success(
+        {
+            "class_id": class_id,
+            "submitted_count": int(count or 0),
+            "average_rate": round(float(rate or 0), 4),
+        }
+    )
 
 
 @router.get("/{class_id}/students")
