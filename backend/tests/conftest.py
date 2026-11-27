@@ -25,6 +25,8 @@ os.environ.update(
         "JWT_ALGORITHM": "HS256",
         "ACCESS_TOKEN_MINUTES": "60",
         "SESSION_IDLE_MINUTES": "30",
+        "MCP_KEY_PEPPER": "test-mcp-pepper",
+        "MCP_GATEWAY_ENABLED": "false",
         "BCRYPT_ROUNDS": "4",
         "MYSQL_HOST": "127.0.0.1",
         "MYSQL_PORT": "3306",

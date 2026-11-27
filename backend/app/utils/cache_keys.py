@@ -8,6 +8,8 @@ RATE_JOIN_IP = "rate:join:{ip}"
 RATE_INVITE_RESET = "rate:invite:reset:{class_id}"
 RATE_UPLOAD = "rate:upload:{teacher_id}"
 RATE_CLASS_CREATE = "rate:class_create:{teacher_id}"
+MCP_RATE = "mcp:rate:{key_id}"
+MCP_DAILY = "mcp:daily:{key_id}"
 QQ_BIND_CODE = "qq:bind:code:{code}"
 QQ_BIND_STUDENT = "qq:bind:student:{student_id}"
 QQ_BIND_ATTEMPT = "qq:bind:attempt:{openid}"
@@ -67,6 +69,14 @@ def rate_upload_key(teacher_id: int) -> str:
 
 def rate_class_create_key(teacher_id: int) -> str:
     return RATE_CLASS_CREATE.format(teacher_id=teacher_id)
+
+
+def mcp_rate_key(key_id: int) -> str:
+    return MCP_RATE.format(key_id=key_id)
+
+
+def mcp_daily_key(key_id: int) -> str:
+    return MCP_DAILY.format(key_id=key_id)
 
 
 def qq_bind_code_key(code: str) -> str:

@@ -28,3 +28,22 @@ services:
 
   web:
     profiles: ["no-web"]        # 开发时前端在宿主机跑 vite，不用容器
+
+  mcp-gateway:
+    build: ../backend
+    command: uvicorn app.mcp.main:app --host 0.0.0.0 --port 8080
+    ports: ["127.0.0.1:8080:8080"]
+    env_file: ../.env
+    environment:
+      APP_ENV: dev
+      MYSQL_HOST: mysql
+      REDIS_HOST: redis
+      QDRANT_HOST: qdrant
+      MCP_GATEWAY_ENABLED: "true"
+    volumes:
+      - ../backend:/app
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      qdrant: { condition: service_started }
+    networks: [sproutlearn_net]

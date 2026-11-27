@@ -63,6 +63,20 @@ class Settings(BaseSettings):
     vector_distance: str = "Cosine"
     vector_index_enabled: bool = False
     retrieval_empty_fallback: bool = False
+
+    # MCP
+    mcp_gateway_enabled: bool = False
+    mcp_gateway_port: int = 8080
+    mcp_key_pepper: str = ""
+    mcp_allow_student_keys: bool = False
+    mcp_rate_limit_per_minute: int = 60
+    mcp_daily_quota: int = 2000
+    mcp_tool_timeout_ms: int = 8000
+    mcp_max_body_kb: int = 64
+    mcp_protocol_versions: str = "2025-06-18"
+    mcp_key_ttl_days: int = 30
+    mcp_key_max_ttl_days: int = 90
+    mcp_audit_retention_days: int = 180
     embedding_max_retries: int = 2
     embedding_timeout_seconds: float = 10.0
     embedding_query_timeout_seconds: float = 3.0
