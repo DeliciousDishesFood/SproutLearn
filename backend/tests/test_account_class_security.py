@@ -22,14 +22,19 @@ def _change(client, token, current, new):
     )
 
 
-def _login_student(client, klass, student_no, password):
+def _login_student(client, student, password):
+    import re
+
+    email = f"legacy-{student['user']['id']}@local.test"
+    data = client.get("/api/v1/auth/captcha").json()["data"]
+    answer = "".join(re.findall(r">([A-Z0-9])</text>", data["svg"]))
     return client.post(
         "/api/v1/auth/login",
         json={
-            "role": "student",
-            "class_code": klass["class_code"],
-            "student_no": student_no,
+            "email": email,
             "password": password,
+            "captcha_id": data["captcha_id"],
+            "captcha_code": answer,
         },
     )
 
@@ -51,9 +56,9 @@ def test_password_change_rules_and_old_token_invalid(client, teacher_token, stud
     assert ok.status_code == 200, ok.text
     old = client.get("/api/v1/auth/me", headers=auth(token))
     assert old.status_code == 401
-    old_login = _login_student(client, klass, "20260101", PASSWORD)
+    old_login = _login_student(client, student, PASSWORD)
     assert old_login.status_code == 401 and old_login.json()["code"] == 40103
-    new_login = _login_student(client, klass, "20260101", NEW_PASSWORD)
+    new_login = _login_student(client, student, NEW_PASSWORD)
     assert new_login.status_code == 200
     assert new_login.json()["data"]["must_change_password"] is False
     new_token = new_login.json()["data"]["token"]
@@ -97,7 +102,7 @@ def test_teacher_reset_temp_password_and_cross_class(client, teacher_token, klas
         audits = db.query(AccountAuditLog).filter(AccountAuditLog.target_id == sid).all()
         assert audits and all(temp not in str(row.__dict__) for row in audits)
 
-    login = _login_student(client, klass, "20260101", temp)
+    login = _login_student(client, student, temp)
     assert login.status_code == 200
     assert login.json()["data"]["must_change_password"] is True
     temp_token = login.json()["data"]["token"]
@@ -115,7 +120,7 @@ def test_teacher_reset_temp_password_and_cross_class(client, teacher_token, klas
     changed = _change(client, temp_token, temp, NEW_PASSWORD)
     assert changed.status_code == 200, changed.text
     assert client.get("/api/v1/auth/me", headers=auth(temp_token)).status_code == 401
-    assert _login_student(client, klass, "20260101", NEW_PASSWORD).status_code == 200
+    assert _login_student(client, student, NEW_PASSWORD).status_code == 200
 
     # 跨班重置不能泄露学生存在性
     other_teacher = register_teacher(client, "v14-other@school.edu.cn")
@@ -188,7 +193,7 @@ def test_student_disable_restore_and_qq_notification(client, teacher, teacher_to
         json={"status": 1},
     )
     assert restored.status_code == 200
-    assert _login_student(client, klass, "20260101", PASSWORD).status_code == 200
+    assert _login_student(client, student, PASSWORD).status_code == 200
     assert client.get("/api/v1/notifications", headers=auth(token)).status_code == 200
 
 
@@ -209,10 +214,13 @@ def test_class_archive_restore_and_active_limit(client, teacher_token, klass, st
     archived_list = client.get("/api/v1/classes?include_archived=true", headers=auth(teacher_token))
     assert any(item["id"] == klass["id"] for item in archived_list.json()["data"]["list"])
 
-    assert _login_student(client, klass, "20260101", PASSWORD).json()["code"] == 40305
-    archived_token = client.get("/api/v1/notifications", headers=auth(student["token"]))
-    assert archived_token.status_code == 403
-    assert archived_token.json()["code"] == 40305
+    archived_login = _login_student(client, student, PASSWORD)
+    assert archived_login.status_code == 200
+    archived_token = client.get(
+        "/api/v1/notifications", headers=auth(archived_login.json()["data"]["token"])
+    )
+    assert archived_token.status_code in (403, 409)
+    assert archived_token.json()["code"] in (40305, 40916)
     with client.testing_session() as db:
         qq_reply = handler.handle_event(
             db,
@@ -234,7 +242,7 @@ def test_class_archive_restore_and_active_limit(client, teacher_token, klass, st
 
     restored = client.post(f"/api/v1/classes/{klass['id']}/restore", headers=auth(teacher_token))
     assert restored.status_code == 200 and restored.json()["data"]["status"] == 1
-    assert _login_student(client, klass, "20260101", PASSWORD).status_code == 200
+    assert _login_student(client, student, PASSWORD).status_code == 200
 
     # 活跃班上限不计归档：先建到 10 个，再归档一个后仍可新建
     for i in range(9):

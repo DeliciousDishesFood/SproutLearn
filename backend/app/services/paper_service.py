@@ -448,7 +448,7 @@ def publish_paper(db: Session, current: CurrentUser, *, paper_id: int) -> dict[s
         type="paper_published",
         title=f"新作业：{paper.title}",
         body=f"开始：{fmt_dt(paper.published_at)}；截止：{due_text}",
-        target_path=f"/student/papers/{paper.id}",
+        target_path=f"/student/courses/{paper.class_id}/homework?paper={paper.id}",
         payload={"paper_id": paper.id, "due_at": fmt_dt(paper.due_at)},
     )
     try:

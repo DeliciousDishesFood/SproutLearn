@@ -99,7 +99,7 @@ def _due_reminders() -> None:
                     type="paper_due_soon",
                     title=f"作业即将截止：{paper.title}",
                     body=f"还有约 {remaining} 小时截止，请尽快完成。",
-                    target_path=f"/student/papers/{paper.id}",
+                    target_path=f"/student/courses/{paper.class_id}/homework?paper={paper.id}",
                     payload={"paper_id": paper.id},
                 )
             db.commit()

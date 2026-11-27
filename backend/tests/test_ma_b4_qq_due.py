@@ -404,6 +404,12 @@ def test_publish_paper_notifies_enrollment_students(client, teacher_token, klass
                 Notification.type == "paper_published",
             ).count()
             assert count == 1
+            notice = db.query(Notification).filter(
+                Notification.recipient_role == "student",
+                Notification.recipient_id == item["user"]["id"],
+                Notification.type == "paper_published",
+            ).one()
+            assert notice.target_path == f"/student/courses/{klass['id']}/homework?paper={created['id']}"
     wb = client.get(
         f"/api/v1/classes/{klass['id']}/workbench", headers=auth(teacher_token)
     )

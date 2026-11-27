@@ -51,27 +51,23 @@ export interface StudentUser {
 export type AuthUser = TeacherUser | StudentUser
 
 export interface TeacherRegisterPayload {
-  account: string
+  account?: string
   name: string
   password: string
-  email?: string
+  email: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
   phone?: string
 }
 
-export interface TeacherLoginPayload {
-  role: 'teacher'
-  account: string
+/** 统一邮箱登录（D-ITER-21）：角色由后端按邮箱唯一命中判定，前端不猜角色。 */
+export interface LoginPayload {
+  email: string
   password: string
+  captcha_id: string
+  captcha_code: string
 }
-
-export interface StudentLoginPayload {
-  role: 'student'
-  class_code: string
-  student_no: string
-  password: string
-}
-
-export type LoginPayload = TeacherLoginPayload | StudentLoginPayload
 
 export interface AuthResult {
   token: string
@@ -125,6 +121,43 @@ export interface EmailRebindPayload {
   captcha_id: string
   captcha_code: string
   email_code: string
+}
+
+export interface EmailCodeResult {
+  expires_in: number
+  cooldown_seconds: number
+}
+
+export interface EmailBindResult {
+  user: AuthUser
+  must_bind_email: boolean
+}
+
+export interface EmailRebindResult {
+  email: string
+  email_verified: boolean
+  token: string
+  user: AuthUser
+}
+
+export interface EnrollByInvitePayload {
+  invite_code: string
+  roster_no?: string
+}
+
+export interface QrEnrollPayload {
+  token: string
+  confirm: boolean
+}
+
+export interface ActivateClassResult {
+  user: AuthUser
+  class: ClassBrief
+}
+
+export interface LeaveClassResult {
+  left: boolean
+  active_class_id: number | null
 }
 
 export interface PasswordResetPayload {

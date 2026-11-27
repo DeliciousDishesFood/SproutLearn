@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 扫码加入课程落地页：/join/scan?token=...；必须用户二次确认后才 POST confirm=true。
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, CheckCircle2, ScanLine, Sprout } from 'lucide-vue-next'
 import PublicLayout from '@/layouts/PublicLayout.vue'
@@ -59,6 +59,11 @@ function backHome(): void {
 function goLogin(): void {
   void router.replace({ path: '/login', query: { redirect: route.fullPath } })
 }
+
+onMounted(() => {
+  // 登录后回跳（token 仍在 URL 上）直接进入确认层，不要求用户重新扫码。
+  if (token.value && auth.isLoggedIn) confirming.value = true
+})
 </script>
 
 <template>

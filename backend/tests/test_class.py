@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import jwt
 
 from app.config import get_settings
@@ -54,13 +56,15 @@ def test_join_class_and_dup_student_no(client, klass):
     assert duplicate.status_code == 409
     assert duplicate.json()["code"] == 40901
 
+    cap = client.get("/api/v1/auth/captcha").json()["data"]
+    answer = "".join(re.findall(r">([A-Z0-9])</text>", cap["svg"]))
     login = client.post(
         "/api/v1/auth/login",
         json={
-            "role": "student",
-            "class_code": klass["class_code"],
-            "student_no": "20260101",
+            "email": f"legacy-{joined['user']['id']}@local.test",
             "password": PASSWORD,
+            "captcha_id": cap["captcha_id"],
+            "captcha_code": answer,
         },
     )
     assert login.status_code == 200, login.text

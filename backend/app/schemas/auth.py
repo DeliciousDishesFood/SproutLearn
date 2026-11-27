@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from app.utils.validators import (
     validate_account,
@@ -121,14 +121,14 @@ class EmailCodeRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    role: Literal["teacher", "student"]
-    email: str | None = None
-    account: str | None = None
-    class_code: str | None = None
-    student_no: str | None = None
+    """统一邮箱登录；角色由邮箱跨 student/teacher 唯一命中判定。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
     password: str
-    captcha_id: str | None = None
-    captcha_code: str | None = None
+    captcha_id: str
+    captcha_code: str
 
     @field_validator("password")
     @classmethod
@@ -137,26 +137,25 @@ class LoginRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def _email(cls, value: str | None) -> str | None:
-        return _email(value) if value else None
+    def _email(cls, value: str) -> str:
+        return _email(value)
 
-    @model_validator(mode="after")
-    def _check_role_fields(self) -> "LoginRequest":
-        if self.role == "teacher":
-            if not self.email and not self.account:
-                raise ValueError("教师登录必须填写邮箱或账号")
-            if self.account:
-                self.account = validate_account(self.account)
-        else:
-            if not self.email and (not self.class_code or not self.student_no):
-                raise ValueError("学生登录必须填写邮箱，或班级编号与学号")
-            if self.class_code:
-                self.class_code = self.class_code.strip().upper()
-                if len(self.class_code) != 6 or not self.class_code.isalnum():
-                    raise ValueError("班级编号必须为 6 位字母或数字")
-                if self.student_no:
-                    self.student_no = validate_student_no(self.student_no)
-        return self
+
+class TeacherAccountLoginRequest(BaseModel):
+    """教师旧账号登录；仅教师入口保留。"""
+
+    account: str
+    password: str
+
+    @field_validator("account")
+    @classmethod
+    def _account(cls, value: str) -> str:
+        return validate_account(value)
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        return validate_password(value)
 
 
 class StudentJoinRequest(BaseModel):

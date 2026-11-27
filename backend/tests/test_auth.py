@@ -23,17 +23,18 @@ def test_teacher_register_login(client):
     assert set(duplicate.json()) == {"code", "message", "data", "request_id", "timestamp"}
 
     wrong = client.post(
-        "/api/v1/auth/login",
-        json={"role": "teacher", "account": registered["user"]["account"], "password": "Wrong123"},
+        "/api/v1/auth/teacher/login",
+        json={"account": registered["user"]["account"], "password": "Wrong123"},
     )
     assert wrong.status_code == 401
     assert wrong.json()["code"] == 40103
 
     login = client.post(
-        "/api/v1/auth/login",
-        json={"role": "teacher", "account": registered["user"]["account"], "password": PASSWORD},
+        "/api/v1/auth/teacher/login",
+        json={"account": registered["user"]["account"], "password": PASSWORD},
     )
     assert login.status_code == 200, login.text
+    assert login.json()["data"]["role"] == "teacher"
     token = login.json()["data"]["token"]
 
     me = client.get("/api/v1/auth/me", headers=auth(token))

@@ -250,58 +250,43 @@ def send_email_code(db: Session, payload: EmailCodeRequest, *, ip: str | None = 
 
 def login_email(db: Session, payload: LoginRequest) -> dict:
     if not payload.email:
-        raise AppException(ErrorCode.VALIDATION_ERROR, "邮箱不能为空", http_status=400)
+        raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
     _verify_captcha(payload)
-    email = payload.email
+    email = payload.email.strip().lower()
     fail_key = cache_keys.login_fail_key(email)
     if rate_limit.is_failure_blocked(fail_key, get_settings().rate_limit_login):
         raise AppException(ErrorCode.RATE_LIMITED, "请求过于频繁，请稍后再试")
-    if payload.role == "teacher":
-        teacher = db.query(Teacher).filter(func.lower(Teacher.email) == email).first()
-        if teacher is None:
-            teacher = db.query(Teacher).filter(func.lower(Teacher.account) == email).first()
-        if teacher is None:
-            burn_password_check(payload.password)
-            rate_limit.record_failure(fail_key, get_settings().rate_limit_login)
-            raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
-        if not verify_password(payload.password, teacher.password_hash):
-            rate_limit.record_failure(fail_key, get_settings().rate_limit_login)
-            raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
-        if teacher.status != 1:
-            raise AppException(ErrorCode.ACCOUNT_DISABLED, "账号已停用")
-        rate_limit.clear_failure(fail_key)
-        teacher.last_login_at = now()
-        db.commit()
-        token = _issue(db, teacher, "teacher")
-        return {
-            "token": token,
-            "must_change_password": bool(teacher.must_change_password),
-            "must_bind_email": not bool(teacher.email_verified),
-            "user": _teacher_payload(teacher),
-        }
-
-    student = db.query(Student).filter(func.lower(Student.email) == email).first()
-    if student is None:
+    owner = find_email_owner(db, email)
+    if owner is None:
         burn_password_check(payload.password)
         rate_limit.record_failure(fail_key, get_settings().rate_limit_login)
         raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
-    if not verify_password(payload.password, student.password_hash):
+    role, user_id = owner
+    if role == "teacher":
+        user = db.get(Teacher, user_id)
+    else:
+        user = db.get(Student, user_id)
+    if user is None or not verify_password(payload.password, user.password_hash):
         rate_limit.record_failure(fail_key, get_settings().rate_limit_login)
         raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
-    if student.status != 1:
-        raise AppException(ErrorCode.ACCOUNT_DISABLED, "账号已停用")
+    if user.status != 1:
+        rate_limit.record_failure(fail_key, get_settings().rate_limit_login)
+        raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
     rate_limit.clear_failure(fail_key)
-    student.last_login_at = now()
-    from app.services import growth_service
+    user.last_login_at = now()
+    if role == "student":
+        from app.services import growth_service
 
-    growth_service.apply_login(db, student.id)
+        growth_service.apply_login(db, user.id)
     db.commit()
-    token = _issue(db, student, "student")
+    token = _issue(db, user, role)
+    user_payload = _teacher_payload(user) if role == "teacher" else _student_payload(db, user)
     return {
         "token": token,
-        "must_change_password": bool(student.must_change_password),
-        "must_bind_email": not bool(student.email_verified),
-        "user": _student_payload(db, student),
+        "role": role,
+        "must_change_password": bool(user.must_change_password),
+        "must_bind_email": not bool(user.email_verified),
+        "user": user_payload,
     }
 
 

@@ -17,13 +17,10 @@ from app.models.class_ import Class
 from app.models.class_enrollment import ClassEnrollment
 from app.models.student import Student
 from app.models.teacher import Teacher
-from app.repositories.class_repo import ClassRepository
 from app.repositories.qq_binding_repo import QqBindingRepository
-from app.repositories.student_repo import StudentRepository
 from app.repositories.teacher_repo import TeacherRepository
-from app.schemas.auth import LoginRequest, TeacherRegisterRequest
+from app.schemas.auth import LoginRequest, TeacherAccountLoginRequest, TeacherRegisterRequest
 from app.services.code_service import generate_class_code  # noqa: F401 - 保持编码服务统一入口
-from app.services import growth_service
 from app.services.ma_auth_service import mask_email
 from app.utils import cache_keys
 from app.utils.security import (
@@ -119,7 +116,7 @@ def register_teacher(db: Session, payload: TeacherRegisterRequest) -> dict:
     }
 
 
-def _login_teacher(db: Session, payload: LoginRequest) -> dict:
+def _login_teacher(db: Session, payload: TeacherAccountLoginRequest) -> dict:
     repo = TeacherRepository(db)
     account = (payload.account or "").lower()
     fail_key = cache_keys.login_fail_key(account)
@@ -134,8 +131,6 @@ def _login_teacher(db: Session, payload: LoginRequest) -> dict:
 
     if not verify_password(payload.password, teacher.password_hash) or teacher.status != 1:
         rate_limit.record_failure(fail_key, _settings.rate_limit_login)
-        if teacher.status != 1:
-            raise AppException(ErrorCode.ACCOUNT_DISABLED, "账号已停用")
         raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
 
     rate_limit.clear_failure(fail_key)
@@ -149,6 +144,7 @@ def _login_teacher(db: Session, payload: LoginRequest) -> dict:
     )
     return {
         "token": token,
+        "role": "teacher",
         "must_change_password": bool(teacher.must_change_password),
         "must_bind_email": not bool(teacher.email_verified),
         "user": {
@@ -164,70 +160,18 @@ def _login_teacher(db: Session, payload: LoginRequest) -> dict:
     }
 
 
-def _login_student(db: Session, payload: LoginRequest) -> dict:
-    class_repo = ClassRepository(db)
-    student_repo = StudentRepository(db)
-    class_code = (payload.class_code or "").upper()
-    student_no = (payload.student_no or "").strip()
-    fail_key = cache_keys.login_fail_key(f"{class_code}:{student_no}")
-    if rate_limit.is_failure_blocked(fail_key, _settings.rate_limit_login):
-        raise AppException(ErrorCode.RATE_LIMITED, "请求过于频繁，请稍后再试")
-
-    klass = class_repo.get_by_code(class_code)
-    if klass is not None and klass.status != 1:
-        raise AppException(ErrorCode.CLASS_ARCHIVED, "班级已归档，暂停学生登录")
-    student = None
-    if klass is not None and klass.status == 1:
-        student = student_repo.get_by_class_and_no(klass.id, student_no)
-
-    if student is None:
-        burn_password_check(payload.password)
-        rate_limit.record_failure(fail_key, _settings.rate_limit_login)
-        raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
-
-    if not verify_password(payload.password, student.password_hash) or student.status != 1:
-        rate_limit.record_failure(fail_key, _settings.rate_limit_login)
-        if student.status != 1:
-            raise AppException(ErrorCode.ACCOUNT_DISABLED, "账号已停用，请联系老师")
-        raise AppException(ErrorCode.BAD_CREDENTIALS, "账号或密码错误")
-
-    rate_limit.clear_failure(fail_key)
-    student.last_login_at = now()
-    growth_service.apply_login(db, student.id)
-    db.commit()
-    token = issue_token(
-        user_id=student.id,
-        role="student",
-        class_id=klass.id,
-        auth_version=student.auth_version,
-    )
-    return {
-        "token": token,
-        "must_change_password": bool(student.must_change_password),
-        "must_bind_email": not bool(student.email_verified),
-        "user": {
-            "id": student.id,
-            "role": "student",
-            "name": student.name,
-            "email": mask_email(student.email),
-            "email_verified": bool(student.email_verified),
-            "must_bind_email": not bool(student.email_verified),
-            "class_id": klass.id,
-            "class_code": klass.class_code,
-            "student_no": student.student_no,
-        },
-    }
 
 
 def login(db: Session, payload: LoginRequest) -> dict:
-    """教师/学生共用登录入口；邮箱登录走 M-A，旧标识保持兼容。"""
-    if payload.email:
-        from app.services import ma_auth_service
+    """统一邮箱登录；角色由邮箱跨表唯一命中判定。"""
+    from app.services import ma_auth_service
 
-        return ma_auth_service.login_email(db, payload)
-    if payload.role == "teacher":
-        return _login_teacher(db, payload)
-    return _login_student(db, payload)
+    return ma_auth_service.login_email(db, payload)
+
+
+def login_teacher_account(db: Session, payload: TeacherAccountLoginRequest) -> dict:
+    """教师旧账号登录专用入口，不面向学生。"""
+    return _login_teacher(db, payload)
 
 
 def current_user_info(db: Session, current: CurrentUser) -> dict:

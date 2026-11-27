@@ -62,33 +62,14 @@ const groups = computed(() => {
   })
 })
 
-function paperIdOf(item: NotificationItem): number | null {
-  const path = item.target_path ?? ''
-  const match = path.match(/\/student\/papers\/(\d+)/)
-  if (match) return Number(match[1])
-  const payloadId = item.payload?.paper_id
-  return typeof payloadId === 'number' ? payloadId : null
-}
-
 function dueAtOf(item: NotificationItem): string | null {
   const due = item.payload?.due_at
   return typeof due === 'string' && due ? due : null
 }
 
-/** 非作业通知沿用既有目标路径；未知目标回落到通知页。 */
-function fallbackTarget(item: NotificationItem): string {
-  const path = item.target_path ?? ''
-  if (/^\/student\/attempts\/\d+(\/result)?$/.test(path)) return path
-  if (path === '/student/notifications') return path
-  return '/student/notifications'
-}
-
-function targetOf(item: NotificationItem): string {
-  const paperId = paperIdOf(item)
-  if (paperId && item.class_id) {
-    return `/student/courses/${item.class_id}/homework?paper=${paperId}`
-  }
-  return fallbackTarget(item)
+/** 目标路由由后端 target_path 决定（D-ITER-22），前端不做路径拼接或猜测。 */
+function isSafeTarget(path: unknown): path is string {
+  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')
 }
 
 async function load(): Promise<void> {
@@ -126,7 +107,7 @@ async function open(item: NotificationItem): Promise<void> {
       toast.error(toUserMessage(error))
     }
   }
-  await router.push(targetOf(item))
+  if (isSafeTarget(item.target_path)) await router.push(item.target_path)
 }
 
 async function readAll(): Promise<void> {

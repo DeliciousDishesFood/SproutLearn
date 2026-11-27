@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 from app.models.difficulty_factor import DifficultyFactor
@@ -128,26 +129,30 @@ def _xp(client, student_token):
 
 def test_login_award_and_same_day_idempotent(client, teacher_token, klass, student):
     _seed_growth(client)
+    cap = client.get("/api/v1/auth/captcha").json()["data"]
+    answer = "".join(re.findall(r">([A-Z0-9])</text>", cap["svg"]))
     login = client.post(
         "/api/v1/auth/login",
         json={
-            "role": "student",
-            "class_code": klass["class_code"],
-            "student_no": student["user"]["student_no"],
+            "email": f"legacy-{student['user']['id']}@local.test",
             "password": PASSWORD,
+            "captcha_id": cap["captcha_id"],
+            "captcha_code": answer,
         },
     )
     assert login.status_code == 200, login.text
     token = login.json()["data"]["token"]
     assert _xp(client, token) == 10
 
+    cap = client.get("/api/v1/auth/captcha").json()["data"]
+    answer = "".join(re.findall(r">([A-Z0-9])</text>", cap["svg"]))
     again = client.post(
         "/api/v1/auth/login",
         json={
-            "role": "student",
-            "class_code": klass["class_code"],
-            "student_no": student["user"]["student_no"],
+            "email": f"legacy-{student['user']['id']}@local.test",
             "password": PASSWORD,
+            "captcha_id": cap["captcha_id"],
+            "captcha_code": answer,
         },
     )
     assert again.status_code == 200

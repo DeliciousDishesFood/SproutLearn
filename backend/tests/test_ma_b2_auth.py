@@ -78,7 +78,6 @@ def test_student_teacher_email_register_and_login(client, captured_codes):
     cid, answer = _captcha(client)
     login = _login(
         client,
-        role="student",
         email=email,
         password=PASSWORD,
         captcha_id=cid,
@@ -139,16 +138,9 @@ def test_must_bind_gate_bind_and_rebind(client, teacher_token, klass, captured_c
         db.add(legacy)
         db.commit()
         legacy_id = legacy.id
-    login = _login(
-        client,
-        role="student",
-        class_code=klass["class_code"],
-        student_no="L2026001",
-        password=PASSWORD,
+    token = issue_token(
+        user_id=legacy_id, role="student", class_id=klass["id"], auth_version=1
     )
-    assert login.status_code == 200, login.text
-    assert login.json()["data"]["must_bind_email"] is True
-    token = login.json()["data"]["token"]
     assert client.get("/api/v1/auth/me", headers=auth(token)).status_code == 200
     blocked = client.get("/api/v1/notifications", headers=auth(token))
     assert blocked.status_code == 403 and blocked.json()["code"] == 40306
@@ -217,7 +209,6 @@ def test_must_bind_gate_bind_and_rebind(client, teacher_token, klass, captured_c
     cid, answer = _captcha(client)
     old_email_login = _login(
         client,
-        role="student",
         email=email,
         password=PASSWORD,
         captcha_id=cid,
@@ -227,7 +218,6 @@ def test_must_bind_gate_bind_and_rebind(client, teacher_token, klass, captured_c
     cid, answer = _captcha(client)
     new_email_login = _login(
         client,
-        role="student",
         email=new_email,
         password=PASSWORD,
         captcha_id=cid,
@@ -253,7 +243,6 @@ def test_password_reset_and_change_with_email_code(client, teacher_token, klass,
     cid, answer = _captcha(client)
     old_login = _login(
         client,
-        role="student",
         email="reset.target@example.com",
         password=PASSWORD,
         captcha_id=cid,
@@ -280,7 +269,6 @@ def test_password_reset_and_change_with_email_code(client, teacher_token, klass,
     cid, answer = _captcha(client)
     assert _login(
         client,
-        role="student",
         email="reset.target@example.com",
         password=PASSWORD,
         captcha_id=cid,
@@ -289,7 +277,6 @@ def test_password_reset_and_change_with_email_code(client, teacher_token, klass,
     cid, answer = _captcha(client)
     new_login = _login(
         client,
-        role="student",
         email="reset.target@example.com",
         password="ResetPass123",
         captcha_id=cid,

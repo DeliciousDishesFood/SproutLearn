@@ -18,6 +18,7 @@ from app.schemas.auth import (
     PasswordChangeRequest,
     PasswordResetRequest,
     StudentRegisterRequest,
+    TeacherAccountLoginRequest,
     TeacherRegisterRequest,
 )
 from app.services import auth_service, captcha_service, ma_auth_service, password_service
@@ -39,11 +40,22 @@ def register_teacher(payload: TeacherRegisterRequest, request: Request, db: Sess
 
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    """API-02 教师/学生登录：共用入口，按 role 分流。"""
+    """统一邮箱登录：角色由邮箱唯一命中判定，不接收 role/class_code。"""
     rate_limit.enforce(
         cache_keys.rate_login_key(client_ip(request)), _settings.rate_limit_login
     )
     return success(auth_service.login(db, payload))
+
+
+@router.post("/teacher/login")
+def teacher_account_login(
+    payload: TeacherAccountLoginRequest, request: Request, db: Session = Depends(get_db)
+):
+    """教师旧账号登录专用；学生无此入口。"""
+    rate_limit.enforce(
+        cache_keys.rate_login_key(client_ip(request)), _settings.rate_limit_login
+    )
+    return success(auth_service.login_teacher_account(db, payload))
 
 
 @router.post("/logout")
