@@ -60,8 +60,14 @@ async function loadClasses(): Promise<void> {
   errorText.value = ''
   try {
     const result = await classesApi.list({ page: 1, page_size: 50 })
-    classes.value = result.list
-    if (currentClassId.value) ui.setCurrentClassId(currentClassId.value)
+    // 只渲染后端返回的可用课程，避免缓存里已删除/归档的班级继续出现在下拉里。
+    const active = result.list.filter((item) => item.status === 1)
+    classes.value = active
+    const cached = ui.currentClassId
+    if (!cached || !active.some((item) => item.id === cached)) {
+      // 选中课程已失效：清除本地缓存并回落到第一门可用课程。
+      ui.setCurrentClassId(active[0]?.id ?? null)
+    }
   } catch (error) {
     errorText.value = toUserMessage(error)
   } finally {

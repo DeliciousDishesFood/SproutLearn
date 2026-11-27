@@ -28,9 +28,7 @@ defineEmits<{
         <strong>{{ item.course_name || item.class_name || '未命名课程' }}</strong>
         <BaseBadge v-if="active" tone="lime">当前课程</BaseBadge>
       </span>
-      <span class="course-card__sub">
-        {{ item.course_name || '未命名课程' }} · {{ item.teacher_name || '——' }}
-      </span>
+      <span class="course-card__sub">{{ item.teacher_name || '——' }}</span>
 
       <span class="course-card__stats">
         <template v-if="loading">
@@ -47,7 +45,7 @@ defineEmits<{
             <small v-if="stats.latestDue">截止 {{ formatDateTime(stats.latestDue) }}</small>
           </span>
         </template>
-        <span v-else class="course-card__hint">切换到该课程后可查看作业与截止时间</span>
+        <span v-else class="course-card__hint">进入后可查看作业与截止时间</span>
       </span>
     </button>
 
@@ -56,11 +54,12 @@ defineEmits<{
         v-if="!active"
         class="btn btn--sm"
         type="button"
+        aria-label="切换到该课程"
         :disabled="busy"
         @click="$emit('activate')"
       >
         <Loader2 v-if="busy" :size="13" class="spin" aria-hidden="true" />
-        切换到此课程
+        切换
       </button>
       <button class="course-card__enter" type="button" @click="$emit('open')">
         查看课程 <ChevronRight :size="14" aria-hidden="true" />

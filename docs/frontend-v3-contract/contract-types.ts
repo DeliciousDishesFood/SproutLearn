@@ -51,7 +51,6 @@ export interface StudentUser {
 export type AuthUser = TeacherUser | StudentUser
 
 export interface TeacherRegisterPayload {
-  account?: string
   name: string
   password: string
   email: string

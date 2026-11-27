@@ -18,8 +18,8 @@ def test_teacher_register_login(client):
             "password": PASSWORD,
         },
     )
-    assert duplicate.status_code == 409
-    assert duplicate.json()["code"] == 40904
+    assert duplicate.status_code in (400, 422)
+    assert duplicate.json()["code"] == 40001
     assert set(duplicate.json()) == {"code", "message", "data", "request_id", "timestamp"}
 
     wrong = client.post(

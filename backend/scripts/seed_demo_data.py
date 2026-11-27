@@ -16,6 +16,7 @@ from app.models.attempt import Attempt
 from app.models.class_ import Class
 from app.models.class_invite import ClassInvite
 from app.models.paper import Paper
+from app.models.notification import Notification
 from app.models.question import Question
 from app.models.student import Student
 from app.models.teacher import Teacher
@@ -23,7 +24,7 @@ from app.schemas.attempt import AnswerSaveRequest
 from app.schemas.auth import StudentJoinRequest
 from app.schemas.class_ import ClassCreateRequest
 from app.schemas.paper import PaperCreateRequest
-from app.services import attempt_service, class_service, growth_service, paper_service, question_service
+from app.services import attempt_service, class_service, growth_service, notification_service, paper_service, question_service
 from app.utils.time import now_naive
 
 DEMO_PASSWORD = "Demo@12345"
@@ -168,6 +169,25 @@ def _seed_papers(db, teacher: Teacher, klass: dict, students: list[Student], que
                 db, _ctx(teacher.id, "teacher", klass["id"]), paper_id=paper_id
             )
             made += 1
+        # 教师通知补齐（历史 seed 在教师通知上线前生成）
+        exists_teacher = db.query(Notification).filter(
+            Notification.recipient_role == "teacher",
+            Notification.recipient_id == teacher.id,
+            Notification.type == "paper_published",
+        ).all()
+        if not any((n.payload_json or {}).get("paper_id") == paper_id for n in exists_teacher):
+            notification_service.add(
+                db,
+                recipient_role="teacher",
+                recipient_id=teacher.id,
+                class_id=klass["id"],
+                type="paper_published",
+                title=f"新作业：{title}",
+                body="演示作业已发布",
+                target_path=f"/teacher/papers/{paper_id}",
+                payload={"paper_id": paper_id},
+            )
+            db.commit()
         # 前两份作业给前 3 名学生生成已提交作答
         for student in students[:3] if i <= 2 else []:
             duplicate = db.query(Attempt.id).filter(

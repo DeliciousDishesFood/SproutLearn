@@ -70,7 +70,7 @@ onMounted(load)
       </p>
       <h1>{{ current?.course_name || current?.class_name || '课程详情' }}</h1>
       <p v-if="current" class="page-head__lede">
-        {{ current.class_name || '—' }}
+        {{ current.teacher_name || '——' }}
         <template v-if="current.roster_no"> · 学号 {{ current.roster_no }}</template>
       </p>
     </div>

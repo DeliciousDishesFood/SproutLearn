@@ -387,6 +387,7 @@ def test_due_at_accepts_z_offset_and_naive(client, teacher_token, klass):
 
 
 def test_publish_paper_notifies_enrollment_students(client, teacher_token, klass):
+    from app.models.class_ import Class
     from app.models.notification import Notification
     from tests.conftest import join_student
     from tests.test_m34 import _import, _paper, _questions
@@ -400,6 +401,14 @@ def test_publish_paper_notifies_enrollment_students(client, teacher_token, klass
     )
     assert published.status_code == 200, published.text
     with client.testing_session() as db:
+        teacher_id = db.get(Class, klass["id"]).teacher_id
+        teacher_notice = db.query(Notification).filter(
+            Notification.recipient_role == "teacher",
+            Notification.recipient_id == teacher_id,
+            Notification.type == "paper_published",
+        ).order_by(Notification.id.desc()).first()
+        assert teacher_notice is not None
+        assert teacher_notice.target_path == f"/teacher/papers/{created['id']}"
         for item in (s1, s2):
             count = db.query(Notification).filter(
                 Notification.recipient_role == "student",
@@ -419,6 +428,39 @@ def test_publish_paper_notifies_enrollment_students(client, teacher_token, klass
     assert wb.status_code == 200
     assert wb.json()["data"]["active_students"] == 2
 
+    # 学生提交后生成教师通知，路径为作答列表
+    started = client.post(
+        f"/api/v1/papers/{created['id']}/attempts", headers=auth(s1["token"])
+    )
+    assert started.status_code == 200, started.text
+    attempt = started.json()["data"]
+    for question in attempt.get("questions", []):
+        saved = client.put(
+            f"/api/v1/attempts/{attempt['id']}/answers/{question['id']}",
+            headers=auth(s1["token"]),
+            json={"answer": True},
+        )
+        assert saved.status_code == 200
+    submitted = client.post(
+        f"/api/v1/attempts/{attempt['id']}/submit", headers=auth(s1["token"])
+    )
+    assert submitted.status_code == 200, submitted.text
+    with client.testing_session() as db:
+        notice = db.query(Notification).filter(
+            Notification.recipient_role == "teacher",
+            Notification.recipient_id == teacher_id,
+            Notification.type == "attempt_submitted",
+        ).order_by(Notification.id.desc()).first()
+        assert notice is not None
+        assert notice.target_path == f"/teacher/papers/{created['id']}/attempts"
+    listed = client.get("/api/v1/notifications", headers=auth(teacher_token))
+    assert listed.status_code == 200
+    assert all(
+        item["target_path"].startswith("/teacher/")
+        for item in listed.json()["data"]["items"]
+        if item["type"] in ("paper_published", "attempt_submitted")
+    )
+
 
 def test_seed_demo_refuses_production(monkeypatch):
     from types import SimpleNamespace
@@ -430,3 +472,25 @@ def test_seed_demo_refuses_production(monkeypatch):
         raise AssertionError("production seed accepted")
     except SystemExit as exc:
         assert "production" in str(exc)
+
+
+def test_expired_paper_not_in_student_pending(client, teacher_token, klass, student):
+    from app.models.paper import Paper
+    from tests.test_m34 import _import, _paper, _questions
+
+    ids = _import(client, teacher_token, klass["id"], _questions())
+    paper = _paper(client, teacher_token, klass["id"], ids)
+    with client.testing_session() as db:
+        row = db.get(Paper, paper["id"])
+        row.due_at = now_naive() - timedelta(days=1)
+        db.commit()
+    workbench = client.get("/api/v1/me/workbench", headers=auth(student["token"]))
+    assert workbench.status_code == 200
+    data = workbench.json()["data"]
+    assert all(item["id"] != paper["id"] for item in data["pending"])
+    assert any(item["id"] == paper["id"] and item["expired"] for item in data["expired"])
+    teacher_list = client.get(
+        f"/api/v1/classes/{klass['id']}/papers", headers=auth(teacher_token)
+    )
+    assert teacher_list.status_code == 200
+    assert any(item["id"] == paper["id"] for item in teacher_list.json()["data"]["list"])

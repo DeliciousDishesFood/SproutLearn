@@ -52,6 +52,7 @@ def _paper_item(paper: Paper) -> dict[str, Any]:
         "published_at": fmt_dt(paper.published_at),
         "due_at": fmt_dt(paper.due_at),
         "due_at_utc": iso_utc(paper.due_at),
+        "expired": bool(paper.due_at is not None and paper.due_at < now_naive()),
         "created_at": fmt_dt(paper.created_at),
     }
 
@@ -442,6 +443,19 @@ def publish_paper(db: Session, current: CurrentUser, *, paper_id: int) -> dict[s
     paper.question_count = len(rows)
     paper.total_score = round(sum(float(pq.score or 0) for pq, _question in rows), 2)
     due_text = fmt_dt(paper.due_at) or "未设置"
+    klass = db.get(Class, paper.class_id)
+    if klass is not None:
+        notification_service.add(
+            db,
+            recipient_role="teacher",
+            recipient_id=klass.teacher_id,
+            class_id=paper.class_id,
+            type="paper_published",
+            title=f"新作业：{paper.title}",
+            body=f"开始：{fmt_dt(paper.published_at)}；截止：{due_text}",
+            target_path=f"/teacher/papers/{paper.id}",
+            payload={"paper_id": paper.id},
+        )
     notification_service.add_for_class(
         db,
         class_id=paper.class_id,

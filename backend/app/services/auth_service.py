@@ -6,7 +6,6 @@ import json
 
 import redis
 from loguru import logger
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -16,7 +15,6 @@ from app.middleware import rate_limit
 from app.models.class_ import Class
 from app.models.class_enrollment import ClassEnrollment
 from app.models.student import Student
-from app.models.teacher import Teacher
 from app.repositories.qq_binding_repo import QqBindingRepository
 from app.repositories.teacher_repo import TeacherRepository
 from app.schemas.auth import LoginRequest, TeacherAccountLoginRequest, TeacherRegisterRequest
@@ -26,11 +24,10 @@ from app.utils import cache_keys
 from app.utils.security import (
     burn_password_check,
     create_access_token,
-    hash_password,
     remaining_ttl,
     verify_password,
 )
-from app.utils.time import fmt_dt, now, now_naive
+from app.utils.time import fmt_dt, now
 
 _settings = get_settings()
 
@@ -65,55 +62,10 @@ def issue_token(
 
 
 def register_teacher(db: Session, payload: TeacherRegisterRequest) -> dict:
-    """教师注册：新邮箱流程走 M-A；无验证码的旧 account 载荷保持兼容。"""
-    legacy = bool(payload.account) and not payload.captcha_id and not payload.email_code
-    if not legacy:
-        from app.services import ma_auth_service
+    """教师注册唯一邮箱流程；旧 account 分支已删除。"""
+    from app.services import ma_auth_service
 
-        return ma_auth_service.register_teacher_email(db, payload)
-    repo = TeacherRepository(db)
-    if repo.get_by_account(payload.account):
-        raise AppException(ErrorCode.ACCOUNT_EXISTS, "账号已存在")
-    if payload.email and db.query(Teacher).filter(Teacher.email == payload.email).first():
-        raise AppException(ErrorCode.EMAIL_EXISTS, "该邮箱已被注册", data={"reason": "email_taken"})
-
-    teacher = Teacher(
-        account=payload.account,
-        password_hash=hash_password(payload.password),
-        name=payload.name,
-        email=payload.email,
-        email_verified=1 if payload.email else 0,
-        email_verified_at=now_naive() if payload.email else None,
-        phone=payload.phone,
-        status=1,
-        last_login_at=now(),
-    )
-    db.add(teacher)
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise AppException(ErrorCode.ACCOUNT_EXISTS, "账号已存在") from exc
-    except Exception:
-        db.rollback()
-        raise
-
-    db.refresh(teacher)
-    token = issue_token(user_id=teacher.id, role="teacher", class_id=None)
-    return {
-        "token": token,
-        "must_bind_email": not bool(teacher.email_verified),
-        "must_change_password": bool(teacher.must_change_password),
-        "user": {
-            "id": teacher.id,
-            "role": "teacher",
-            "name": teacher.name,
-            "account": teacher.account,
-            "email": mask_email(teacher.email),
-            "email_verified": bool(teacher.email_verified),
-            "must_bind_email": not bool(teacher.email_verified),
-        },
-    }
+    return ma_auth_service.register_teacher_email(db, payload)
 
 
 def _login_teacher(db: Session, payload: TeacherAccountLoginRequest) -> dict:

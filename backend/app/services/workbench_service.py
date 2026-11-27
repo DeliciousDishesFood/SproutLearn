@@ -18,7 +18,7 @@ from app.models.student_daily_xp import StudentDailyXp
 from app.models.xp_limit_config import XpLimitConfig
 from app.services import growth_service
 from app.services.class_service import require_owned_class
-from app.utils.time import fmt_dt
+from app.utils.time import fmt_dt, now_naive
 
 
 def _paper_brief(paper: Paper) -> dict[str, Any]:
@@ -81,11 +81,22 @@ def student_workbench(db: Session, current: CurrentUser) -> dict[str, Any]:
         .order_by(Paper.created_at.desc(), Paper.id.desc())
         .all()
     )
-    pending = [
-        _paper_brief(paper)
+    now = now_naive()
+    unfinished = [
+        paper
         for paper in papers
         if attempts.get(paper.id) is None
         or attempts[paper.id].status not in ("submitted", "graded")
+    ]
+    pending = [
+        {**_paper_brief(paper), "expired": False}
+        for paper in unfinished
+        if paper.due_at is None or paper.due_at >= now
+    ]
+    expired = [
+        {**_paper_brief(paper), "expired": True}
+        for paper in unfinished
+        if paper.due_at is not None and paper.due_at < now
     ]
     recent_rows = (
         db.query(Attempt, Paper)
@@ -138,6 +149,8 @@ def student_workbench(db: Session, current: CurrentUser) -> dict[str, Any]:
         },
         "pending": pending,
         "pending_papers": pending,
+        "expired": expired,
+        "expired_papers": expired,
         "recent": recent,
         "recent_scores": recent,
         "activity": activity,

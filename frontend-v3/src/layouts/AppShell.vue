@@ -171,13 +171,14 @@ async function loadUnread(): Promise<void> {
   }
 }
 
-// 旧班级 ID 可能来自上一套后端：按当前 /classes 列表回落，避免后续请求 404。
+// 旧班级 ID 可能来自上一套后端：按当前可用课程列表回落，避免后续请求 404。
 async function syncCurrentClass(): Promise<void> {
-  if (!auth.isTeacher || !ui.currentClassId) return
+  if (!auth.isTeacher) return
   try {
     const result = await classesApi.list({ page: 1, page_size: 50 })
-    if (!result.list.some((item) => item.id === ui.currentClassId)) {
-      ui.setCurrentClassId(result.list[0]?.id ?? null)
+    const active = result.list.filter((item) => item.status === 1)
+    if (!ui.currentClassId || !active.some((item) => item.id === ui.currentClassId)) {
+      ui.setCurrentClassId(active[0]?.id ?? null)
     }
   } catch {
     // 列表失败不阻断导航，页面自身会展示错误

@@ -421,6 +421,19 @@ def submit_attempt(db: Session, current: CurrentUser, *, attempt_id: int) -> dic
         rows=rows,
         results=results,
     )
+    klass = db.get(Class, paper.class_id)
+    if klass is not None:
+        notification_service.add(
+            db,
+            recipient_role="teacher",
+            recipient_id=klass.teacher_id,
+            class_id=paper.class_id,
+            type="attempt_submitted",
+            title=f"新提交：{paper.title}",
+            body=f"学生 {attempt.student_id} 已提交，待查看/批改。",
+            target_path=f"/teacher/papers/{paper.id}/attempts",
+            payload={"paper_id": paper.id, "attempt_id": attempt.id},
+        )
     try:
         db.commit()
     except Exception:

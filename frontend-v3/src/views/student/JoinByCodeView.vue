@@ -6,7 +6,7 @@ import { ArrowLeft, KeyRound, ScanLine, Sprout } from 'lucide-vue-next'
 import PublicLayout from '@/layouts/PublicLayout.vue'
 import BaseField from '@/components/ui/BaseField.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
-import { enrollmentsApi } from '@/api/enrollments'
+import { courseNameOf, enrollmentsApi } from '@/api/enrollments'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { toUserMessage } from '@/api/client'
@@ -46,7 +46,8 @@ async function submit(): Promise<void> {
       invite_code: inviteCode.value,
       roster_no: rosterNo.value.trim() || undefined,
     })
-    const name = result.enrollment.class_name || '该课程'
+    // 学生端展示课程名，不暴露班级名。
+    const name = (await courseNameOf(result.enrollment.class_id)) || '该课程'
     const no = result.enrollment.roster_no ? ` · 学号 ${result.enrollment.roster_no}` : ''
     if (result.already) {
       toast.info(`你已在该课程：${name}`)

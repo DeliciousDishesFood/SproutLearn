@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
+from unittest.mock import patch
 from pathlib import Path
 
 import fakeredis
@@ -139,15 +141,38 @@ def auth(token: str) -> dict[str, str]:
 
 
 def register_teacher(client: TestClient, account: str = TEACHER_ACCOUNT) -> dict:
-    response = client.post(
-        "/api/v1/auth/teacher/register",
-        json={
-            "account": account,
-            "name": TEACHER_NAME,
-            "password": PASSWORD,
-            "email": account,
-        },
-    )
+    """测试夹具：通过邮箱验证码流程注册教师（account 由服务端生成）。"""
+    captured: list[str] = []
+
+    def fake_send(email, code, purpose):
+        captured.append(code)
+
+    with patch("app.services.mail_service.send_verification_code", fake_send):
+        cap = client.get("/api/v1/auth/captcha").json()["data"]
+        answer = "".join(re.findall(r">([A-Z0-9])</text>", cap["svg"]))
+        sent = client.post(
+            "/api/v1/auth/email-code",
+            json={
+                "email": account,
+                "purpose": "register_teacher",
+                "captcha_id": cap["captcha_id"],
+                "captcha_code": answer,
+            },
+        )
+        assert sent.status_code == 200, sent.text
+        cap = client.get("/api/v1/auth/captcha").json()["data"]
+        answer = "".join(re.findall(r">([A-Z0-9])</text>", cap["svg"]))
+        response = client.post(
+            "/api/v1/auth/teacher/register",
+            json={
+                "email": account,
+                "name": TEACHER_NAME,
+                "password": PASSWORD,
+                "captcha_id": cap["captcha_id"],
+                "captcha_code": answer,
+                "email_code": captured[-1],
+            },
+        )
     assert response.status_code == 200, response.text
     return response.json()["data"]
 

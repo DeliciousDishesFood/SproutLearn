@@ -10,8 +10,7 @@ import type {
 } from './contract'
 
 export const enrollmentsApi = {
-  /** 我的班级列表；is_active 由服务端按当前会话计算。 */
-  listMine(includeInactive = false): Promise<MyClassesResult> {
+  /** 我的班级列表；is_active 由服务端按当前会话计算。 */  listMine(includeInactive = false): Promise<MyClassesResult> {
     return api.get<MyClassesResult>('/me/classes', {
       params: { include_inactive: includeInactive || undefined },
     })
@@ -40,4 +39,17 @@ export const enrollmentsApi = {
       skipGlobalError: true,
     })
   },
+}
+
+/**
+ * 入班响应只带班级名（学生端不展示），按 /me/classes 反查 course_name 用于提示；
+ * 查不到时返回空串，由调用方决定兜底文案。
+ */
+export async function courseNameOf(classId: number): Promise<string> {
+  try {
+    const result = await enrollmentsApi.listMine(true)
+    return result.list.find((item) => item.class_id === classId)?.course_name ?? ''
+  } catch {
+    return ''
+  }
 }

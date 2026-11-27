@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, CheckCircle2, ScanLine, Sprout } from 'lucide-vue-next'
 import PublicLayout from '@/layouts/PublicLayout.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
-import { enrollmentsApi } from '@/api/enrollments'
+import { courseNameOf, enrollmentsApi } from '@/api/enrollments'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { toUserMessage } from '@/api/client'
@@ -32,7 +32,8 @@ async function confirm(): Promise<void> {
   errorText.value = ''
   try {
     const result = await enrollmentsApi.enrollByQr({ token: token.value, confirm: true })
-    const name = result.enrollment.class_name || '该课程'
+    // 学生端展示课程名，不暴露班级名。
+    const name = (await courseNameOf(result.enrollment.class_id)) || '该课程'
     const no = result.enrollment.roster_no ? `，学号 ${result.enrollment.roster_no}` : ''
     doneText.value = result.already
       ? `你已在该课程：${name}${no}`

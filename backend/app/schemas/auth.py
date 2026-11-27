@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.utils.validators import (
     validate_account,
@@ -37,13 +37,16 @@ def _email(value: str | None) -> str:
 
 
 class TeacherRegisterRequest(BaseModel):
-    email: str | None = None
-    account: str | None = None
+    """教师注册唯一邮箱流程；account 由服务端生成。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
     name: str
     password: str
-    captcha_id: str | None = None
-    captcha_code: str | None = None
-    email_code: str | None = None
+    captcha_id: str
+    captcha_code: str
+    email_code: str
     phone: str | None = None
 
     @field_validator("name")
@@ -56,26 +59,15 @@ class TeacherRegisterRequest(BaseModel):
     def _password(cls, value: str) -> str:
         return validate_password(value)
 
-    @field_validator("account")
-    @classmethod
-    def _account(cls, value: str | None) -> str | None:
-        return validate_account(value) if value else None
-
     @field_validator("email")
     @classmethod
-    def _email(cls, value: str | None) -> str | None:
-        return _email(value) if value else None
+    def _email(cls, value: str) -> str:
+        return _email(value)
 
     @field_validator("phone")
     @classmethod
     def _phone(cls, value: str | None) -> str | None:
         return validate_phone(value)
-
-    @model_validator(mode="after")
-    def _choose_identifier(self) -> "TeacherRegisterRequest":
-        if not self.email and not self.account:
-            raise ValueError("邮箱或账号至少填写一个")
-        return self
 
 
 class StudentRegisterRequest(BaseModel):
