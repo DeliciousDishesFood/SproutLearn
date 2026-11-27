@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi.testclient import TestClient
 
 import app.mcp.main as mcp_main
@@ -59,6 +61,8 @@ def test_mcp_initialize_no_key_and_auth(client, teacher, klass):
             assert row is not None
             assert row.status in ("ok", "denied")
             assert row.api_key_id is not None
+            utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+            assert abs((utc_now - row.created_at).total_seconds()) < 5
 
 
 def test_mcp_key_revoke_rotate_multi_class(client, teacher, klass):

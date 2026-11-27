@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -94,6 +95,7 @@ def _audit(
                     api_key_id=key.key_id,
                     request_id=request_id[:64],
                     degraded=degraded,
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
             db.commit()

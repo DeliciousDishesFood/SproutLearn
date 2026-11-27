@@ -1084,3 +1084,12 @@ export interface EnrollTokenResult {
 // ---------------- v1.4 due_at 校验 ----------------
 
 export type DueAtReason = 'past' | 'buffer' | 'shrink_after_attempts'
+
+
+// ---------------- M0 / M1 契约同步 ----------------
+
+export interface ClassScores {
+  class_id: number
+  submitted_count: number
+  average_rate: number
+}
