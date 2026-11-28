@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends, Request
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
+from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -48,7 +51,10 @@ def _sse(event: str, data: dict) -> str:
     return assistant_service.sse_event(event, data)
 
 
-def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
+HEARTBEAT_SECONDS = 15
+
+
+def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: threading.Event | None = None):
     # 必须是同步生成器：函数体内全部是阻塞调用（planner/tool/LLM/审计均为同步 IO）。
     # 若写成 async def 且无 await，会独占 uvicorn 唯一事件循环，导致 AI 回复期间全站请求排队。
     # Starlette 对同步迭代器使用 iterate_in_threadpool，逐次 next() 在 worker 线程执行。
@@ -111,7 +117,7 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
             },
         )
         try:
-            outcome = assistant_service.execute_plan(ctx, db, plan)
+            outcome = assistant_service.execute_plan(ctx, db, plan, cancelled=stop)
         except assistant_service.AssistantUnavailable:
             yield _sse("tool_result", {"call_id": call_id, "status": "error", "summary": "数据读取失败", "elapsed_ms": 0})
             yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
@@ -130,8 +136,16 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
         pass
 
     try:
+        llm_degraded = False
         if outcome is not None:
-            text = assistant_service.generate(ctx, outcome)
+            generated = assistant_service.generate(ctx, outcome)
+            if isinstance(generated, tuple):
+                text, llm_degraded = generated
+            else:
+                text = generated
+            if llm_degraded:
+                degraded = True
+                assistant_service.mark_audit_degraded(ctx)
         elif plan_failure:
             text = fixed_text or assistant_service.NO_DATA_TEXT
         else:
@@ -148,6 +162,44 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
     for chunk in assistant_service.split_delta(text):
         yield _sse("delta", {"content": chunk})
     yield _sse("done", {"finish_reason": "length" if len(text) >= _settings.ai_assistant_max_answer_chars else "stop", "degraded": degraded})
+
+
+async def _stream_with_heartbeat(ctx: AssistantContext, denial: str | None, db: Session, request: Request):
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    stop = threading.Event()
+
+    def produce() -> None:
+        try:
+            for chunk in _events(ctx, denial, db, stop):
+                loop.call_soon_threadsafe(queue.put_nowait, chunk)
+        except Exception:  # noqa: BLE001
+            logger.exception("assistant producer failed")
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    producer = threading.Thread(target=produce, daemon=True)
+    producer.start()
+    try:
+        while True:
+            if await request.is_disconnected():
+                stop.set()
+                break
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
+                if await request.is_disconnected():
+                    stop.set()
+                    break
+                yield ": ping\n\n"
+                continue
+            if item is None:
+                break
+            yield item
+            if item.startswith("event: done") or item.startswith("event: error"):
+                break
+    finally:
+        stop.set()
 
 
 @router.post("/stream")
@@ -209,7 +261,7 @@ async def stream(
     quota = await run_in_threadpool(assistant_quota.reserve, current)
     denial = None if quota.allowed else quota.reason
     return StreamingResponse(
-        _events(ctx, denial, db),
+        _stream_with_heartbeat(ctx, denial, db, request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",

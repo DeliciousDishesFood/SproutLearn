@@ -81,7 +81,9 @@ def test_upsert_and_search_class_filter():
     assert "content" not in payload
 
 
-def test_retrieval_cross_class_and_subject_scope():
+def test_retrieval_cross_class_and_subject_scope(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "vector_index_enabled", True)
     store = FakeStore()
     chunks = [
         {"id": 1, "chunk_index": 0, "content": "同文"},
@@ -137,3 +139,84 @@ def test_ai_tool_call_log_write_and_query(client):
         assert row.tool_name == "kb.search"
         assert row.subject_role == "student"
         assert row.scope_snapshot == '{"layer":"personal","class_ids":[95]}'
+
+
+def test_retrieval_vector_disabled_returns_empty(monkeypatch):
+    from app.config import get_settings
+    from app.services.retrieval.service import SubjectScope, retrieve
+
+    monkeypatch.setattr(get_settings(), "vector_index_enabled", False)
+    result = retrieve(
+        "x",
+        SubjectScope(role="student", subject_id=1, class_ids=(95,), layer="personal"),
+        store=FakeStore(),
+        embedder=EmbeddingClient([FakeProvider()]),
+    )
+    assert result.items == [] and result.degraded is False and result.reason == "vector_disabled"
+
+
+def test_retrieval_vector_error_is_degraded(monkeypatch):
+    from app.config import get_settings
+    from app.services.retrieval.service import SubjectScope, retrieve
+
+    class FailStore:
+        def search(self, vector, filters, top_k):
+            raise RuntimeError("qdrant down")
+
+    monkeypatch.setattr(get_settings(), "vector_index_enabled", True)
+    monkeypatch.setattr(get_settings(), "retrieval_empty_fallback", False)
+    result = retrieve(
+        "光合作用",
+        SubjectScope(role="student", subject_id=1, class_ids=(95,), layer="personal"),
+        store=FailStore(),
+        embedder=EmbeddingClient([FakeProvider()]),
+    )
+    assert result.items == []
+    assert result.degraded is True
+    assert result.reason == "vector_error"
+
+
+def test_retrieval_embedding_failure_is_degraded(monkeypatch):
+    from app.config import get_settings
+    from app.services.retrieval.service import SubjectScope, retrieve
+
+    class FailEmbedder:
+        def embed(self, texts):
+            raise RuntimeError("embedding timeout")
+
+    monkeypatch.setattr(get_settings(), "vector_index_enabled", True)
+    result = retrieve(
+        "光合作用",
+        SubjectScope(role="student", subject_id=1, class_ids=(95,), layer="personal"),
+        store=FakeStore(),
+        embedder=FailEmbedder(),
+    )
+    assert result.items == []
+    assert result.degraded is True
+    assert result.reason == "vector_error"
+
+
+def test_retrieval_keyword_failure_is_degraded(monkeypatch):
+    from app.config import get_settings
+    from app.services.retrieval.service import SubjectScope, retrieve
+
+    class EmptyStore:
+        def search(self, vector, filters, top_k):
+            return []
+
+    class FailDB:
+        def query(self, *args, **kwargs):
+            raise RuntimeError("mysql down")
+
+    monkeypatch.setattr(get_settings(), "vector_index_enabled", True)
+    monkeypatch.setattr(get_settings(), "retrieval_empty_fallback", True)
+    result = retrieve(
+        "光合作用",
+        SubjectScope(role="student", subject_id=1, class_ids=(95,), layer="personal"),
+        db=FailDB(),
+        store=EmptyStore(),
+        embedder=EmbeddingClient([FakeProvider()]),
+    )
+    assert result.items == []
+    assert result.degraded is True
+    assert result.reason == "keyword_error"

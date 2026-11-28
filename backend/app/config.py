@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     ai_assistant_max_body_bytes: int = 32768
     ai_assistant_max_answer_chars: int = 8000
     ai_assistant_max_tool_result_chars: int = 6000
+    ai_assistant_tool_timeout_seconds: float = 8.0
     embedding_max_retries: int = 2
     embedding_timeout_seconds: float = 10.0
     embedding_query_timeout_seconds: float = 3.0

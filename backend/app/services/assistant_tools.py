@@ -166,6 +166,8 @@ def knowledge_search(db: Session, ctx: ToolContext, args: KnowledgeArgs) -> Tool
         score_threshold=args.score_threshold,
         db=db,
     )
+    if result.reason == "keyword_error":
+        return ToolOutcome("error", {"class_id": ctx.class_id}, "知识库检索失败", degraded=True, error_code=50301)
     return ToolOutcome(
         "ok",
         {

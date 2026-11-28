@@ -36,7 +36,7 @@ class QdrantStore:
         response = httpx.get(
             f"{self.base}/collections/{self.settings.qdrant_collection}",
             headers=self._headers(),
-            timeout=5,
+            timeout=2,
         )
         if response.status_code == 200:
             return
@@ -79,7 +79,7 @@ class QdrantStore:
                 "with_payload": True,
                 "filter": {"must": must},
             },
-            timeout=10,
+            timeout=3,
         )
         response.raise_for_status()
         return response.json().get("result", [])
@@ -154,13 +154,19 @@ def search(
     *,
     embedder: EmbeddingClient | None = None,
     store: Any | None = None,
+    raise_on_error: bool = False,
 ) -> list[dict[str, Any]]:
     current = get_settings()
     try:
+        backend = store or QdrantStore(current)
+        if hasattr(backend, "ensure_collection"):
+            backend.ensure_collection()
         vector = (embedder or build_embedding_client(current)).embed([query])[0]
-        return (store or QdrantStore(current)).search(vector, filters, top_k)
+        return backend.search(vector, filters, top_k)
     except (LLMError, httpx.HTTPError) as exc:
         logger.warning("vector search degraded: %s", type(exc).__name__)
+        if raise_on_error:
+            raise
         return []
 
 

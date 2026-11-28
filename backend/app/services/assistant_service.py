@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass
 
 from loguru import logger
@@ -56,13 +57,16 @@ class PlanFailure:
     arguments: dict
 
 
-def _chat(messages: list[dict[str, str]], *, max_tokens: int = 1024) -> str:
+def _chat_result(messages: list[dict[str, str]], *, max_tokens: int = 1024):
     try:
         router = build_router()
-        result = router.chat(messages, max_tokens=max_tokens, temperature=0.3)
-        return result.content
+        return router.chat(messages, max_tokens=max_tokens, temperature=0.3)
     except (AllProvidersFailed, LLMError) as exc:
         raise AssistantUnavailable("llm unavailable") from exc
+
+
+def _chat(messages: list[dict[str, str]], *, max_tokens: int = 1024) -> str:
+    return _chat_result(messages, max_tokens=max_tokens).content
 
 
 def _json(text: str) -> dict | None:
@@ -173,22 +177,32 @@ def audit_tool(
         raise AssistantUnavailable("audit failed") from exc
 
 
-def execute_plan(ctx: AssistantContext, db: Session, plan: ToolPlan) -> assistant_tools.ToolOutcome:
+def execute_plan(ctx: AssistantContext, db: Session, plan: ToolPlan, cancelled=None) -> assistant_tools.ToolOutcome:
     started = time.perf_counter()
     tool_ctx = assistant_tools.ToolContext(scope=ctx.scope, class_id=ctx.class_id, request_id=ctx.request_id)
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(assistant_tools.execute, db, tool_ctx, plan.name, plan.arguments)
     try:
-        outcome = assistant_tools.execute(db, tool_ctx, plan.name, plan.arguments)
+        outcome = future.result(timeout=get_settings().ai_assistant_tool_timeout_seconds)
+    except FutureTimeout:
+        outcome = assistant_tools.ToolOutcome("error", {}, "工具调用超时", error_code=43010)
+        logger.warning("assistant tool timeout name={}", plan.name)
+        executor.shutdown(wait=False)
     except Exception as exc:  # noqa: BLE001
         outcome = assistant_tools.ToolOutcome("error", {}, "工具执行失败", error_code=50301)
         logger.warning("assistant tool error name={} err={}", plan.name, type(exc).__name__)
+        executor.shutdown(wait=False)
+    else:
+        executor.shutdown(wait=False)
     elapsed = int((time.perf_counter() - started) * 1000)
+    aborted = bool(cancelled is not None and cancelled.is_set())
     audit_tool(
         ctx,
         tool_name=plan.name,
         args=plan.arguments,
-        result={"status": outcome.status, "data": outcome.data},
-        status="ok" if outcome.status == "ok" else ("denied" if outcome.status == "denied" else "error"),
-        error_code=outcome.error_code,
+        result={"status": "error" if aborted else outcome.status},
+        status="error" if aborted else ("ok" if outcome.status == "ok" else ("denied" if outcome.status == "denied" else "error")),
+        error_code=50001 if aborted else outcome.error_code,
         elapsed_ms=elapsed,
         degraded=outcome.degraded,
     )
@@ -202,7 +216,7 @@ def _pii(text: str) -> str:
     return text
 
 
-def generate(ctx: AssistantContext, outcome: assistant_tools.ToolOutcome | None) -> str:
+def generate(ctx: AssistantContext, outcome: assistant_tools.ToolOutcome | None) -> tuple[str, bool]:
     tool_block = ""
     if outcome is not None:
         payload = json.dumps({"status": outcome.status, "data": outcome.data}, ensure_ascii=False)
@@ -220,13 +234,30 @@ def generate(ctx: AssistantContext, outcome: assistant_tools.ToolOutcome | None)
         *ctx.history,
         {"role": "user", "content": ctx.message + tool_block},
     ]
-    content = _chat(messages, max_tokens=1024)
-    content = _pii(content).strip()
+    result = _chat_result(messages, max_tokens=1024)
+    content = _pii(result.content).strip()
+    llm_degraded = bool(result.degraded)
     if not content:
         raise AssistantUnavailable("empty answer")
     if len(content) > get_settings().ai_assistant_max_answer_chars:
         content = content[: get_settings().ai_assistant_max_answer_chars]
-    return content
+    return content, llm_degraded
+
+
+def mark_audit_degraded(ctx: AssistantContext) -> None:
+    """LLM 主备切换发生在工具审计后，补记该请求审计 degraded=1。"""
+    from app.database import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            db.query(AiToolCallLog).filter(
+                AiToolCallLog.request_id == ctx.request_id,
+                AiToolCallLog.entry == "floating",
+            ).update({AiToolCallLog.degraded: 1}, synchronize_session=False)
+            db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.error("assistant audit degraded update failed request_id={}", ctx.request_id)
+        raise AssistantUnavailable("audit failed") from exc
 
 
 def split_delta(text: str) -> list[str]:

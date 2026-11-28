@@ -135,7 +135,7 @@ def test_tool_success_and_audit(client, student, monkeypatch):
     calls = []
     outcome = assistant_tools.ToolOutcome("ok", {"class_id": 1}, "摘要")
     monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("papers", {}))
-    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan: outcome)
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan, cancelled=None: outcome)
     monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: "有试卷")
     monkeypatch.setattr(assistant_service, "audit_tool", lambda *a, **k: calls.append(k))
     response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
@@ -148,7 +148,7 @@ def test_tool_success_and_audit(client, student, monkeypatch):
 def test_audit_failure_terminates(client, student, monkeypatch):
     _allow(monkeypatch)
     monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("papers", {}))
-    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan: (_ for _ in ()).throw(assistant_service.AssistantUnavailable("audit")))
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan, cancelled=None: (_ for _ in ()).throw(assistant_service.AssistantUnavailable("audit")))
     response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
     events = _events(response)
     assert [e[0] for e in events][-1] == "error"
@@ -205,7 +205,7 @@ def test_tool_error_continues_to_done(client, student, monkeypatch):
     _allow(monkeypatch)
     outcome = assistant_tools.ToolOutcome("error", {}, "读取失败", error_code=50001)
     monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("papers", {}))
-    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan: outcome)
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan, cancelled=None: outcome)
     monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: "降级回答")
     response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
     events = _events(response)
@@ -301,8 +301,84 @@ def test_degraded_tool_marks_done_and_uses_tool_data(client, student, monkeypatc
     _allow(monkeypatch)
     outcome = assistant_tools.ToolOutcome("ok", {"items": [], "degraded": True}, "降级", degraded=True)
     monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("knowledge_search", {"query": "光合作用"}))
-    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan: outcome)
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan, cancelled=None: outcome)
     monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: "仅根据工具结果：无数据")
     response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
     events = _events(response)
     assert next(e for e in events if e[0] == "done")[1]["degraded"] is True
+
+
+def test_tool_timeout_returns_error_and_43010(client, student, monkeypatch):
+    import time
+    from app.config import get_settings
+
+    _allow(monkeypatch)
+    monkeypatch.setattr(get_settings(), "ai_assistant_tool_timeout_seconds", 0.3)
+    calls = []
+    def slow(*a, **k):
+        time.sleep(1.0)
+        return assistant_tools.ToolOutcome("ok", {}, "late")
+    monkeypatch.setattr(assistant_tools, "execute", slow)
+    monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("papers", {}))
+    monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: "超时说明")
+    monkeypatch.setattr(assistant_service, "audit_tool", lambda *a, **k: calls.append(k))
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
+    events = _events(response)
+    result = next(e for e in events if e[0] == "tool_result")[1]
+    assert result["status"] == "error"
+    assert calls and calls[0]["error_code"] == 43010
+    assert events[-1][0] == "done"
+
+
+def test_heartbeat_comment_before_slow_planner(client, student, monkeypatch):
+    import time
+    import app.routers.assistant as ai_router
+
+    _allow(monkeypatch)
+    monkeypatch.setattr(ai_router, "HEARTBEAT_SECONDS", 0.2)
+    def slow(ctx, db):
+        time.sleep(0.5)
+        return None
+    monkeypatch.setattr(assistant_service, "plan_tool", slow)
+    monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: "x")
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
+    assert ": ping\n\n" in response.text
+
+
+def test_llm_failover_marks_done_and_audit_degraded(client, student, monkeypatch):
+    from app.services.llm.base import LLMResult
+
+    _allow(monkeypatch)
+    marks = []
+    monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("papers", {}))
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan, cancelled=None: assistant_tools.ToolOutcome("ok", {}, "ok"))
+    monkeypatch.setattr(
+        assistant_service,
+        "_chat_result",
+        lambda messages, max_tokens=1024: LLMResult(
+            content="备用回答", provider="zhipu", model="glm", latency_ms=1, degraded=True
+        ),
+    )
+    monkeypatch.setattr(assistant_service, "mark_audit_degraded", lambda ctx: marks.append(ctx.request_id))
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
+    events = _events(response)
+    assert next(e for e in events if e[0] == "done")[1]["degraded"] is True
+    assert marks
+
+
+def test_keyword_error_tool_is_error_degraded(monkeypatch, client, student):
+    from app.services import assistant_tools
+    from app.services.retrieval.service import RetrievalResult, SubjectScope
+
+    monkeypatch.setattr(
+        assistant_tools,
+        "retrieve",
+        lambda *a, **k: RetrievalResult(items=[], mode="keyword", degraded=True, reason="keyword_error"),
+    )
+    scope = SubjectScope(role="student", subject_id=student["user"]["id"], class_ids=(1,), layer="personal")
+    ctx = assistant_tools.ToolContext(scope=scope, class_id=1, request_id="r")
+    # call through execute to use parsed args
+    result = assistant_tools.execute(None, ctx, "knowledge_search", {"query": "光合作用"})  # type: ignore[arg-type]
+    assert result.status == "error"
+    assert result.degraded is True
+    assert result.error_code == 50301

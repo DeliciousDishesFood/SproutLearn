@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,9 +15,9 @@ from app.models.class_enrollment import ClassEnrollment
 from app.models.knowledge_chunk import KnowledgeChunk
 from app.services import vector_service
 from app.services.llm.embedding import EmbeddingClient
-from app.services.llm.errors import LLMError
 
 MAX_QUERY_CHARS = 500
+logger = logging.getLogger(__name__)
 
 
 class ScopeError(Exception):
@@ -43,6 +44,7 @@ class RetrievalResult:
     mode: str = "vector"
     degraded: bool = False
     original_len: int | None = None
+    reason: str | None = None
 
 
 def visible_scope(
@@ -115,6 +117,9 @@ def retrieve(
     filters = {"class_id": class_id, "source_type": "knowledge_doc"}
     if subject_scope.layer == "personal":
         filters["subject_id"] = subject_scope.subject_id
+    if not get_settings().vector_index_enabled:
+        logger.info(f"assistant_retrieval reason=vector_disabled class_id={class_id}")
+        return RetrievalResult(items=[], mode="disabled", degraded=False, original_len=original_len, reason="vector_disabled")
     try:
         hits = vector_service.search(
             text,
@@ -122,9 +127,14 @@ def retrieve(
             min(max(top_k, 1), 8),
             embedder=embedder,
             store=store,
+            raise_on_error=True,
         )
-    except (LLMError, Exception):  # noqa: BLE001 - 旁路必须可降级
+    except Exception as exc:  # noqa: BLE001 - 旁路必须可降级
+        logger.warning(f"assistant_retrieval reason=vector_error class_id={class_id} err={type(exc).__name__}")
         hits = []
+        degraded_reason = "vector_error"
+    else:
+        degraded_reason = None
     items = [
         {
             "knowledge_id": hit.get("payload", {}).get("knowledge_id"),
@@ -140,15 +150,19 @@ def retrieve(
 
     # DQ-08：空向量默认不回关键词；配置开启才回退
     if db is not None and get_settings().retrieval_empty_fallback:
-        rows = (
-            db.query(KnowledgeChunk)
-            .filter(
-                KnowledgeChunk.class_id == class_id,
-                KnowledgeChunk.content.like(f"%{text}%"),
+        try:
+            rows = (
+                db.query(KnowledgeChunk)
+                .filter(
+                    KnowledgeChunk.class_id == class_id,
+                    KnowledgeChunk.content.like(f"%{text}%"),
+                )
+                .limit(top_k)
+                .all()
             )
-            .limit(top_k)
-            .all()
-        )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"assistant_retrieval reason=keyword_error class_id={class_id} err={type(exc).__name__}")
+            return RetrievalResult(items=[], mode="keyword", degraded=True, original_len=original_len, reason="keyword_error")
         fallback = [
             {
                 "knowledge_id": row.id,
@@ -163,5 +177,12 @@ def retrieve(
             mode="keyword",
             degraded=True,
             original_len=original_len,
+            reason=degraded_reason or "fallback",
         )
-    return RetrievalResult(items=[], mode="vector", degraded=False, original_len=original_len)
+    return RetrievalResult(
+        items=[],
+        mode="vector",
+        degraded=degraded_reason is not None,
+        original_len=original_len,
+        reason=degraded_reason,
+    )
