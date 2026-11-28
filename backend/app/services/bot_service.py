@@ -93,6 +93,13 @@ def get_config(db: Session, current: CurrentUser, *, class_id: int) -> dict[str,
     return view
 
 
+def _server_app_id() -> str:
+    """机器人 AppID 唯一来源：服务器 env（QQ_BOT_APP_ID）。前端提交值一律忽略。"""
+    from app.config import get_settings
+
+    return get_settings().qq_bot_app_id or ""
+
+
 def save_config(
     db: Session,
     current: CurrentUser,
@@ -105,7 +112,7 @@ def save_config(
     if config is None:
         config = ClassBotConfig(
             class_id=class_id,
-            app_id=payload.app_id,
+            app_id=_server_app_id(),
             callback_url=payload.callback_url,
             enabled=1 if payload.enabled else 0,
             binding_enabled=1 if payload.binding_enabled else 0,
@@ -122,7 +129,7 @@ def save_config(
         )
         db.add(config)
     else:
-        config.app_id = payload.app_id
+        config.app_id = _server_app_id()
         config.callback_url = payload.callback_url
         config.enabled = 1 if payload.enabled else 0
         config.binding_enabled = 1 if payload.binding_enabled else 0

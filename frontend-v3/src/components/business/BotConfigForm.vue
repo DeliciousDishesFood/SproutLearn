@@ -134,10 +134,7 @@ async function load(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  if (!form.value.app_id.trim()) {
-    errorText.value = 'App ID 必填'
-    return
-  }
+  // AppID 由服务端注入（env QQ_BOT_APP_ID），前端不再校验与提交
   saving.value = true
   errorText.value = ''
   try {
@@ -358,8 +355,10 @@ onBeforeUnmount(() => {
       <details class="bot-tech">
         <summary>技术详情</summary>
         <div class="form-row">
-          <BaseField label="App ID">
-            <input v-model="form.app_id" class="input" type="text" placeholder="请输入 App ID" />
+          <BaseField label="机器人 AppID" hint="由服务器统一配置，无需填写">
+            <p class="bot-tech__readonly mono">
+              ****{{ (config?.app_id ?? form.app_id ?? '').slice(-4) || '____' }}（服务器统一配置）
+            </p>
           </BaseField>
           <BaseField label="回调地址" hint="留空则使用服务端默认回调">
             <input v-model="form.callback_url" class="input" type="text" placeholder="https://…" />

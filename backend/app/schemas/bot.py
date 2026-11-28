@@ -10,7 +10,8 @@ ChatMode = Literal["strict", "balanced", "free"]
 
 
 class BotConfigUpdateRequest(BaseModel):
-    app_id: str = Field(min_length=1, max_length=64)
+    # AppID 由服务器统一配置（env QQ_BOT_APP_ID），前端不再填写与提交
+    app_id: str | None = Field(default=None, max_length=64)
     callback_url: str | None = Field(default=None, max_length=255)
     enabled: bool = False
     binding_enabled: bool = True
