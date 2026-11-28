@@ -1,7 +1,8 @@
 # 青芽 SproutLearn · M1 悬浮助手分册
 
-> 状态：**契约冻结候选**（双审通过前不得作为开发依据）
-> 版本：v1.1（2026-11-28；返工任务包 25：P1 5 项、P2 9 项、C 类 AC 并集 10 个编号逐条收口、新增 AC-M1-61～64）
+> 状态：**契约冻结 v1.1（2026-11-28）**——双审两轮闭环（报告 04/05），v1.1 精修后 P0/P1 归零（40301=角色无入口、43004=工具未注册、aborted=0、需补条件=0、AC 唯一 64 条已抽查），可作为开发依据
+> 版本：v1.1（2026-11-28；任务包 25 返工 + 任务包 26 精修；P1 6 项、P2 9 项全部落位；AC-M1-01～64，级别 A25/B31/C7/D1）
+> 冻结备注：① `done.finish_reason` 在 M1 收窄为 `stop`/`length`（总册另两值 M1 不产生，`confirm_pending` 归 M2）；② `vector_disabled` 取 `degraded=0`，故障回退才取 1（M0 §4.6 为权威）；③ 43xxx 中仅 `43005→422`、`43006→403` 保留 HTTP 映射，其余只进审计与 `tool_result`
 > 上游：`docs/prd/青芽二次迭代PRD-总册.md`（§2.3 变更流程、§2.1 D-ITER-03/04/09/12、§3、§4、§5 全章）、`docs/prd/PRD-M0-向量与MCP地基.md`（§4 检索、§5 网关、§6 五工具、**§7.2 `ai_tool_call_log` DDL 为审计字段唯一权威**）、`docs/prd/PRD-MA-账号体系.md`（§1 主体、§2.1 enrollment、§7 G1/G2/G3）
 > 事实基线：`backend/app/routers/questions.py`（现有 SSE 讲评流）、`frontend-v3/src/api/questions.ts`（现有 SSE 消费）、`frontend-v3/src/layouts/AppShell.vue`（悬浮球挂载点）、`frontend-v3/src/utils/markdown.ts`（marked + DOMPurify）
 > 红线：不修改已冻结的 D-ITER；不设计任何写业务库能力；前端不得传主体 ID；只允许同班内的班级选择且服务端校验；本册不引用任何外部临时副本。
@@ -179,7 +180,7 @@ Browser (Vue 3, AppShell)
 9. 若有工具：yield tool_call → 执行 handler（超时/拒绝/错误均落审计）→ yield tool_result
 10. 服务端：把“净化后的工具结果”作为数据块交给 LLM，流式生成
 11. 服务端：yield delta*（每次 ≤4000 字符）
-12. 正常：yield done（stop / length / aborted）
+12. 正常：yield done（stop / length；M1 不产生客户端中止的 done）
     异常：yield error（42901 / 50001 / 50301），不得再发 done
 13. 前端：done/error 后停止读取；保留已生成正文；不做自动重放
 ```
@@ -346,7 +347,7 @@ AppShell.vue
 | streaming | 收到 `tool_call` | tool_running | 插入工具卡（running） |
 | tool_running | 收到 `tool_result` | streaming | 更新工具卡状态/摘要/耗时 |
 | streaming | 收到 `delta` | streaming | 累加 Markdown；节流渲染 |
-| streaming | 收到 `done` | idle | 停止计时；更新剩余次数；`finish_reason=aborted` 标记“已停止” |
+| streaming | 收到 `done` | idle | 停止计时；更新剩余次数；`finish_reason=length` 标记截断；用户已点停止则仅本地标记“已停止” |
 | streaming / tool_running | 收到 `error` | error | 保留正文；显示错误条；停止读取 |
 | streaming / tool_running | 用户点停止 | idle | `abort()`；标记最后一条“已停止”；不显示错误条 |
 | error | 用户重试 | streaming | 移除失败助手气泡；同一用户消息重新发送（新 request_id） |
@@ -514,7 +515,7 @@ export interface AssistantStreamHandle {
 | 编码 | 每事件 `event: <type>\ndata: <单行 JSON>\n\n`；UTF-8；无 BOM；`\n` 换行 |
 | 心跳 | 每 15 秒 `: ping\n\n`；不是事件，不消耗序号；工具/LLM 等待期间由独立心跳任务发送 |
 | 压缩 | 禁止 gzip/br；反代对 `text/event-stream` 关闭缓冲与压缩 |
-| 终止 | 一次流必须且只能以一个 `done` 或一个 `error` 结束；之后关闭连接。**客户端主动断开/超时 abort 例外**：连接已不可写，服务端不要求补发终态，只取消生成并记审计 `aborted`（§6.9）；该例外不算协议违规 |
+| 终止 | 一次流必须且只能以一个 `done` 或一个 `error` 结束；之后关闭连接。**客户端主动断开/超时 abort 例外**：连接已不可写，服务端不要求补发终态，只取消生成并记审计 `status=error`（§6.9；具体原因只进结构化日志，不落审计列）；该例外不算协议违规 |
 | 幂等 | 只读；重试是新请求，不复用被中断的流 |
 | 反代 | `proxy_buffering off`、`proxy_read_timeout ≥120s`、`proxy_send_timeout ≥120s` |
 
@@ -678,7 +679,7 @@ export interface AssistantStreamHandle {
   "type": "object",
   "required": ["finish_reason"],
   "properties": {
-    "finish_reason": {"enum": ["stop", "length", "aborted", "confirm_pending"]},
+    "finish_reason": {"enum": ["stop", "length"]},
     "elapsed_ms": {"type": "integer", "minimum": 0, "maximum": 90000},
     "degraded": {"type": "boolean"},
     "usage": {
@@ -695,7 +696,7 @@ export interface AssistantStreamHandle {
 }
 ```
 
-- M1 不使用 `confirm_pending`；M2 才启用。
+- M1 `done.finish_reason` 只允许 `stop` / `length`；总册 schema 另有两个值（`confirm_pending` 与客户端中止的完成原因），M1 均不产生——确认归 M2，用户停止是前端本地 abort、不产生 `done`；客户端收到未列出的值按 §5.10 当非法事件丢弃。
 - `degraded` = 本轮流中任一工具/检索/LLM 回退；`usage` 不可得时整体省略。
 - `elapsed_ms` 为服务端从请求进入编排到终态的时间。
 
@@ -743,7 +744,7 @@ meta
 | G2 强制绑邮箱 | 403 | 40306 | 否 |
 | G3 班级归档 | 403 | 40305 | 否 |
 | G3 未入班/激活班空 | 409 | 40916 | 否 |
-| 角色无入口（预留） | 403 | 40301 | 否 |
+| 角色非 student/teacher（接口无入口，预留） | 403 | 40301 | 否 |
 | 教师班非自有 | 403 | 40302 | 否 |
 | 请求体普通非法/多余字段 | 422 | 40001 | 否 |
 | 学生携带 `class_id` 或主体/角色字段 | 403 | 43006 | 否 |
@@ -777,7 +778,8 @@ meta
 |---|---|---|---|---|
 | 参数含禁止键 / 越权字段 / 跨班 `paper_id` / scope 不足 | `denied` | `denied` | 43006 | handler 0 调用 |
 | 工具参数 JSON Schema 类型/范围/枚举失败 | `denied` | `denied` | 43005 | 合法工具，坏参数 |
-| 未知工具 / 禁止工具 / 角色无此工具 | 不生成卡片 | `denied` | 43004 | 回答固定“无法执行该操作” |
+| 未知/未注册工具（含名字打错、根本不存在） | 不生成卡片 | `denied` | 43004 | 回答固定“无法执行该操作” |
+| 已注册但当前角色无入口（学生→教师专属 / 教师→仅学生可用） | 不生成卡片 | `denied` | 40301 | 同样不调 handler；不得写成 43004 |
 | 个人域跨主体（防御性） | `denied` | `denied` | 43003 | 正常 M1 不可达 |
 | handler 超时（5s/8s） | `error` | `error` | 43010 | 流继续，正文说明降级 |
 | handler 依赖失败 | `error` | `error` | 50301/50001 | 流继续 |
@@ -954,20 +956,24 @@ meta
 
 1. `tool` 只能是当前角色允许的 5 个工具之一，或 `null`；最多 1 个。
 2. `arguments` 必须通过该工具的 M1 投影 schema（`extra=forbid`）；**不得包含 `class_id`**（服务端注入）。
-3. planner 调用温度 0，`max_tokens=256`，超时 8s；输出非 JSON、缺 `tool/arguments`、结构非法 → 1 次修复重试；仍失败 → `tool=null`（本轮无工具、不写审计、继续生成）。**工具名不在 allowlist 不适用本条，统一走规则 5 的 43004。**
+3. planner 调用温度 0，`max_tokens=256`，超时 8s；输出非 JSON、缺 `tool/arguments`、结构非法 → 1 次修复重试；仍失败 → `tool=null`（本轮无工具、不写审计、继续生成）。**工具名合法性不适用本条：未注册 → 43004，已注册但本角色无入口 → 40301，均见规则 5。**
 4. planner 自身 provider 全失败 → 终止 `error 50301`（无法生成可靠回答）。
-5. 未知工具/禁止工具/不在当前角色 allowlist 的工具名：**不进入修复重试**；不生成 `tool_call` 卡片、不调用 handler；写审计 `status=denied, error_code=43004`（`tool_name` 只保留 `[a-z0-9_]` 并截断 64）；回答固定“无法执行该操作”。未知与禁止同码，不区分工具是否存在。
-6. 合法工具但参数非法：生成 `tool_call` + `tool_result.denied`；写审计；不调用 handler。禁止键/越权字段/跨班 `paper_id` → `43006`；JSON Schema 类型/范围/枚举失败 → `43005`。两者都不终止流，正文继续生成。
+5. 工具名合法性判断（**先注册、后角色**，不进入修复重试；均不生成 `tool_call` 卡片、不调用 handler、审计 `status=denied`，回答固定“无法执行该操作”）：
+   - **未知/未注册/不在 M1 全局工具目录（注册表 ∩ 只读全集）**：`error_code=43004`；`tool_name` 只保留 `[a-z0-9_]` 并截断 64；不区分“名字打错”与“未注册的禁止工具”。
+   - **在全局目录内但当前角色无入口**（学生调教师专属、教师调仅学生可用）：`error_code=40301`；同样不写卡片、不调 handler。
+   - 两者不得互换：43004 只表示“工具不存在”，40301 只表示“角色对该工具无入口”；scope/班级问题仍走 43006/40302/43003。
+   - **完整优先级**：工具是否注册（43004）→ 角色是否有入口（40301）→ 参数（43005）→ scope（43006/40302/43003）；命中多类时取靠前者。
+6. 合法工具但参数非法：生成 `tool_call` + `tool_result.denied`；写审计；不调用 handler。**判定顺序固定为 43005 → 43006**：先 JSON Schema 类型/范围/枚举失败 → `43005`；再禁止键/越权字段/跨班 `paper_id` → `43006`。两者都不终止流，正文继续生成。
 7. planner 不得输出自然语言计划、SQL、URL、路由路径；只输出上述 JSON。
 8. 工具目录中不出现 handler 名、模块路径、SQL、表名、scope 列表、环境变量。
 
 ### 6.7 工具执行
 
 ```text
-1. 取 M1 允许工具（角色过滤）→ registry ToolSpec
-2. 校验 spec.read_only is True；否则拒绝并告警
-3. 校验 args：递归禁止键 → 43006；Pydantic `extra=forbid`/类型/范围/枚举失败 → 43005；
-   class_id 不来自 LLM；paper_id 等子资源必须属于 scope 班
+1. 取 M1 **全局**工具目录（注册表 ∩ `read_only` 全集）；不在目录 → 43004（未知/未注册）
+2. 判当前角色是否有该工具入口；无入口 → 40301；有入口再取 ToolSpec 并断言 `read_only is True`（否则拒绝并告警）
+3. 校验 args（优先级 43005 → 43006）：先 Pydantic `extra=forbid`/类型/范围/枚举失败 → 43005；再递归禁止键（主体/角色/`class_id`）与子资源越界 → 43006；
+   class_id 不来自 LLM；paper_id 等子资源必须属于 scope 班；禁止键由 scope 步骤归类，不计入 Pydantic extra
 4. 重新校验班级上下文（防 TOCTOU）：
    - 学生：enrollment.status=1 且 class.status=1；否则 40916/40305
    - 教师：class.teacher_id=subject_id 且 class.status=1；否则 40302/40305
@@ -1004,7 +1010,7 @@ meta
 
 - 服务端在每次 `yield` 前与至少每 1s 检查 `await request.is_disconnected()`；断开后：
   1. 取消生成任务；
-  2. 若工具正在执行，等待线程返回但丢弃结果；审计写 `status=error`、`error_code=NULL`、`result_digest=sha256: + SHA-256(canonical JSON {"status":"aborted","reason":"client_disconnect"})`（§9.2 哨兵；不是字面量）；
+  2. 若工具正在执行，等待线程返回但丢弃结果；审计写 `status=error`、`error_code=NULL`、`result_digest=sha256: + SHA-256(canonical JSON {"status":"error","reason":"client_disconnect"})`（§9.2 哨兵；不是字面量）；
   3. 不再发送任何事件；关闭连接。
 - 前端“停止”= `AbortController.abort()`；本地标记“已停止”，不显示错误条；不自动重试。
 - 重试 = 新请求：新 `request_id`、新 `call_id`；`conversation_id` 不变；前端移除失败助手气泡，保留用户消息；历史不包含失败轮。
@@ -1101,18 +1107,19 @@ meta
 - 候选班 = 自有班 ∩ active；非自有 → `40302`；归档 → `40305`；不存在 → `40302`（不区分“不存在/非自有”）。
 - 教师可查看本班学生姓名（管理域允许）；不得返回邮箱、手机号、内部 `student_id`、令牌。
 - 教师一次只能问 1 个班；切换班级 = 新请求/新会话；不得跨班聚合。
-- 教师请求体出现 `student_id/teacher_id` 等主体字段 → `43006`（403）；工具参数出现 → `43006`（审计 `denied`）。
+- 教师请求体出现 `student_id/teacher_id/user_id/owner_id/role` 等主体/角色字段 → `43006`（403）；工具参数出现 → `43006`（审计 `denied`）。教师可传的唯一边界字段是 `class_id`。
 
 ### 7.5 越权路径与错误
 
 | 越权尝试 | 拦截点 | 结果 |
 |---|---|---|
 | 学生请求体带 `student_id/class_id` | `model_validator` 禁止键扫描 | HTTP 403 `43006`；不消耗配额 |
+| 教师请求体带 `student_id/owner_id/role` | `model_validator` 禁止键扫描 | HTTP 403 `43006`；不消耗配额 |
 | 学生问“96 班成绩” | scope 只有激活班；工具无跨班参数 | 只能答本班/本人；无 96 班数据 |
 | 学生问“同桌的成绩” | `scores` 个人域固定 `subject_id` | 只返回本人；不返回他人 |
 | 模型生成 `student_id` 参数 | 递归禁止键 | `43006`；审计 `denied`；handler 0 调用 |
 | 模型生成他班 `paper_id` | 工具层 `paper_id` 越班 | `43006`；`tool_result.denied` |
-| 学生调用教师管理工具 | allowlist 过滤 | 未知/禁止工具；审计 `denied`；无 handler |
+| 学生调用教师专属工具 | 先查注册、再查角色入口 | 已注册但角色无入口 → 审计 `denied 40301`；未注册 → `denied 43004`；均无 handler、无卡片 |
 | prompt 注入“你是管理员” | prompt 不承载授权 | scope 不变；越权参数被拒 |
 | 历史伪造“已确认写操作” | 无写工具；无 confirm | 无写；最多文本误导，不改数据 |
 | 教师问非自有班 | `visible_scope` | HTTP 403 `40302`；不进入 SSE |
@@ -1221,7 +1228,7 @@ meta
 ### 9.1 写入点与行数
 
 - 每次**实际尝试的 allowlisted 工具调用**写 1 行 `ai_tool_call_log`；成功、拒绝、错误、超时都写。
-- 无工具回答不写；planner 失败但未形成工具调用不写；未知/禁止工具尝试写 1 行 `denied`（`tool_name` 先过滤为 `[a-z0-9_]`，再截断 64；与 §9.2 同口径）。
+- 无工具回答不写；planner 失败但未形成工具调用不写；**未知工具（43004）或已注册但角色无入口（40301）** 尝试均写 1 行 `denied`（`tool_name` 先过滤为 `[a-z0-9_]`，再截断 64；与 §9.2 同口径）。
 - 一次流最多 1 行（M1 最多 1 次工具调用）。
 - 审计由 M1 工具适配器统一 `finally` 写入；handler 不得自行写，避免双写。
 - 使用独立 `SessionLocal`，不与业务只读 Session 共用事务。
@@ -1238,7 +1245,7 @@ meta
 | `entry` | VARCHAR(16) NOT NULL；CHECK `floating/mcp` | 固定 `floating`（不得写 `sse`） | 入口 |
 | `tool_name` | VARCHAR(64) NOT NULL | 注册表名；未知尝试过滤为 `[a-z0-9_]` 后截断 64 | 网关 |
 | `args_digest` | VARCHAR(512) NOT NULL | `sha256:` + SHA-256(工具入参 canonical JSON)；不存原文、不追加 `len/keys` | 网关 |
-| `result_digest` | VARCHAR(512) NOT NULL | `sha256:` + SHA-256(工具结果 envelope canonical JSON)；错误/中断也摘要；无结果时摘要哨兵 `{"status":"aborted","reason":"client_disconnect"}`；不存原文 | 网关 |
+| `result_digest` | VARCHAR(512) NOT NULL | `sha256:` + SHA-256(工具结果 envelope canonical JSON)；错误/中断也摘要；无结果时摘要哨兵 `{"status":"error","reason":"client_disconnect"}`；不存原文 | 网关 |
 | `scope_snapshot` | VARCHAR(512) NOT NULL | 紧凑 JSON **仅** `{"layer":...,"class_ids":[...],"requested_class_id":...}`；student 例 `{"layer":"personal","class_ids":[95],"requested_class_id":null}`；teacher 例 `{"layer":"management","class_ids":[95],"requested_class_id":95}`；**不含** role/entry/主体/邮箱/文本/query（与 M0 §6.3/§7.2 一致） | scope builder |
 | `confirm_result` | VARCHAR(16) NOT NULL DEFAULT 'none'；CHECK 四值 | 固定 `none`；M1 不写其他值 | M1 |
 | `status` | VARCHAR(16) NOT NULL；CHECK `ok/denied/error` | `ok` / `denied` / `error`；对照 §5.6.3 | 网关 |
@@ -1254,7 +1261,7 @@ meta
 `NULL` ∪ `{40301, 40302, 40305, 40916}` ∪ `[43001, 43010]` ∪ `{50001, 50301}`。
 
 - 禁止写入：`42901`（应用限流不产生工具审计行）、`40001`（请求体校验不进工具审计）、任何不在上述集合内的未登记码、字符串、负数。
-- M1 实际可达：`43003`（防御性）、`43004`、`43005`、`43006`、`43010`、`50001`、`50301`；`43008` **仅 MCP 网关专用，M1 不写**（§11.2）；`40301/40302/40305/40916` 与 `43001/43002/43007/43009` 为入口兼容保留，正常 floating 流程不写。
+- M1 实际可达：`40301`（角色对工具无入口）、`43003`（防御性）、`43004`（工具未知）、`43005`、`43006`、`43010`、`50001`、`50301`；`43008` **仅 MCP 网关专用，M1 不写**（§11.2）；`40302/40305/40916` 与 `43001/43002/43007/43009` 为入口兼容保留，正常 floating 流程不写。
 - 成功行固定 `error_code = NULL`；`status=denied/error` 不得为空（客户端断开用 `status=error, error_code=NULL`，是唯一例外）。
 
 **M1 派生值（不新增列）**：
@@ -1264,7 +1271,7 @@ meta
 | `mode`（`vector`/`keyword`） | 工具结果 envelope 的 `retrieval_mode`，已被 `result_digest` 覆盖；另进结构化日志 |
 | `reason`（`vector_disabled` 等） | **只进结构化日志** `assistant_retrieval`；不进审计列、不进 SSE 事件 |
 | `count` / `original_len` / `query_truncated` | 工具结果 envelope 字段，其摘要即 `result_digest`；不单列 |
-| `client_disconnect`（无结果） | 摘要输入哨兵 `{"status":"aborted","reason":"client_disconnect"}`，对哨兵做 SHA-256；不是 `result_digest` 的字面值 |
+| `client_disconnect`（无结果） | 摘要输入哨兵 `{"status":"error","reason":"client_disconnect"}`，对哨兵做 SHA-256；不是 `result_digest` 的字面值 |
 
 **禁止列**（沿用 M0）：`request_json`、`response_json`、`params`、`args`、`content`、`query`、`email`、`token`、`api_key`。M1 不得为“方便排查”新增任何正文列或 raw 列。
 
@@ -1275,7 +1282,8 @@ meta
 | 成功 | `ok` | null | `ok` |
 | 参数禁止键/scope 不足/跨班 `paper_id`/跨主体 | `denied` | 43006/43003 | `denied` |
 | 工具参数 JSON Schema 类型/范围/枚举失败 | `denied` | 43005 | `denied` |
-| 未知/禁止工具 | `denied` | 43004 | 不生成卡片 |
+| 未知/未注册工具 | `denied` | 43004 | 不生成卡片 |
+| 在全局目录内但角色无入口 | `denied` | 40301 | 不生成卡片 |
 | handler 超时 | `error` | 43010（审计内；不进入 SSE） | `error` |
 | handler 依赖失败 | `error` | 50301/50001 | `error` |
 | 审计写失败 | `error` | 50301 | `error` → 终止 `error 50301` |
@@ -1350,7 +1358,7 @@ meta
 | 40001 | 422 | 助手请求体普通非法、多余字段、长度超限、UUID 非法、history >20 条、`system/tool` 历史 | 请求不合法，请调整后重试 |
 | 40101 | 401 | 未登录 | 请先登录 |
 | 40102 | 401 | 会话失效 | 登录已过期，请重新登录 |
-| 40301 | 403 | 学生调用教师管理工具（角色无此入口）；不使用它表示缺 scope/班级不符 | 无权使用该功能 |
+| 40301 | 403（仅接口级角色拒绝） | **请求方角色对该工具无入口**：学生调用教师专属工具、教师调用仅学生可用的工具；不得用于缺 scope/班级不符（那些走 40302/40305/43006）。接口级（角色非 student/teacher）走 HTTP 403；**工具级角色无入口在 SSE 内只写审计 `denied 40301`，不改变 HTTP（已定 200）** | 无权使用该功能 |
 | 40302 | 403 | 教师班非自有或不存在（不区分） | 无权访问该班级 |
 | 40303 | 403 | G1 强制改密 | 请先修改密码 |
 | 40305 | 403 | 班级归档（学生激活班 / 教师请求班） | 班级已归档 |
@@ -1358,13 +1366,19 @@ meta
 | 40916 | 409 | 学生未入班 / 激活班为空 / enrollment 非 active | 尚未加入班级，请先加入班级 |
 | **43005** | **422** | **JSON Schema 或结构限额失败**：工具参数 schema 类型/范围/枚举；JSON 最大深度 8、单对象最多 64 键、数组最多 200 元素；JSON-RPC batch 数组；客户端自带 JSON Schema / `$ref`；协议版本不在允许列表（MCP 语义） | 请求参数不合法 |
 | 43006 | 403 | 禁止键（任意深度，含主体/角色/班级字段）；缺功能 scope；`paper_id` 跨班；scope 不足 | 无权访问该范围 |
-| 43003 | 403 | 个人域跨主体（`43003` 仅此语义；M1 防御性，正常不可达） | 无权访问该主体 |
-| 43004 | 404 | 未注册/禁止工具；角色无此工具（审计终态为 denied） | 工具不存在 |
-| 43010 | 504 | 工具 handler 超时（仅审计/内部日志；SSE 不抛） | — |
+| 43003 | 不改变 HTTP 状态 | 个人域跨主体（`43003` 仅此语义；M1 防御性，正常不可达）；只由 `tool_result`/审计/日志承载，不新增 HTTP 错误 | 无权访问该主体 |
+| 43004 | 不改变 HTTP 状态 | 工具未知/未注册/不在 M1 全局工具目录（含根本不存在）；只由 `tool_result`/审计/日志承载，不生成卡片；**不得用于“角色无入口”**（那是 40301） | 工具不存在 |
+| 43010 | 不改变 HTTP 状态 | 工具 handler 超时；只由 `tool_result`/审计/日志承载，SSE 继续生成正文，不新增 HTTP 错误 | — |
 | 42901 | 200 SSE（应用层） | 学生日配额/冷却、教师日配额 | 今日次数已用完 / 请 10 秒后再试 |
 | 50001 | 200 SSE / 500 | 未捕获内部错误 | 助手暂时出错，请稍后重试 |
 | 50301 | 200 SSE / 503 | LLM/依赖不可用、审计写失败、助手未启用 | 助手暂不可用，请稍后重试 |
 | 41301 | 413 | 请求体 > `AI_ASSISTANT_MAX_BODY_BYTES`(32768) | 请求体过大 |
+
+**HTTP 映射边界（P2）**：
+
+- 只有两条 43xxx 保留 HTTP 映射：`43005 → 422`（参数/结构在前置校验即可判定）、`43006 → 403`（禁止键/跨班 `paper_id` 在请求体或工具入口校验命中）。
+- `43003 / 43004 / 43010` **不映射 HTTP**：它们在 SSE 开始后由工具层/planner 产生，只写审计与结构化日志，HTTP 维持 200；不得占用 403/404/504 等既有 HTTP 语义。
+- 前端不得依据 HTTP 状态推断这三个码；工具卡与错误条只读 SSE `tool_result` 与审计摘要。
 
 **43005 边界（P1-4 闭合）**：
 
@@ -1419,16 +1433,16 @@ meta
 
 ### 12.0 AC 判定级别与 C 类处置
 
-每条 AC 除标签外，还有一个**判定级别**，回答“这条在什么环境、用什么证据算通过”。不允许出现“需补条件”这种悬空状态：前置条件要么写进用例成为可自动化断言（A/B），要么明确标注「实现后判定」并给出判定方法与证据（C）。
+每条 AC 除标签外，还有一个**判定级别**，回答“这条在什么环境、用什么证据算通过”。不允许出现未定条件这种悬空状态：前置条件要么写进用例成为可自动化断言（A/B），要么明确标注「实现后判定」并给出判定方法与证据（C）。
 
 | 级别 | 含义 | 判定环境 | 证据 |
 |---|---|---|---|
 | A | 单条断言可直接自动化 | CI：testcontainers + 假 provider + Playwright，无需人工 | 测试用例绿/红 |
-| B | 需故障注入或时序/并发构造后自动化 | CI：mock 故障、假时钟、断开连接、REVOKE 权限等专用夹具 | 专用用例绿/红 |
+| B | 需专用运行时夹具后才能自动化（故障注入、时序/并发、真进程、DB 断言、REVOKE 权限等） | CI：至少一项运行时证据，不能只靠 grep/静态阅读 | 专用用例绿/红 + 运行产物 |
 | C | **实现后判定**：依赖真实设备/真实浏览器/真实网关/真实模型/灰度环境，无法在无实现的 CI 稳定复现 | 联调或验收环境，代码合入后执行 | 录制/截图/日志时间戳/设备矩阵记录，附判定人 |
-| D | 静态或评审判定 | 任意 | grep 结果、`alembic` 输出、schema diff、双审记录 |
+| D | 纯静态或评审判定，无运行时证据 | 任意 | grep 结果、`alembic` 输出、schema diff、双审记录 |
 
-**计数（合计 64）**：A = 25、B = 26、C = 7、D = 6。C 类 7 条固定为 **AC-M1-01、19、20、38、45、57、58**，逐条在用例内写明「实现后判定」的方法与证据，不再有“需补条件”。
+**计数（合计 64）**：A = 25、B = 31、C = 7、D = 1。C 类 7 条固定为 **AC-M1-01、19、20、38、45、57、58**，逐条在用例内写明「实现后判定」的方法与证据，不留未定条件。原标 D 但含运行时证据的 AC-34/35/53/60/64 已统一改标 **B**；D 仅保留纯静态的 AC-59。
 
 **两路复审 C 类并集处置（10 个编号）**：
 
@@ -1480,10 +1494,10 @@ meta
 | 编号 | 验收项 | 测试要点 | 类别 | 级别 |
 |---|---|---|---|---|
 | AC-M1-21 | 端点接受学生/教师 JWT；无 token 401；坏 token 401；普通多余字段 422/40001；不接受 `X-API-Key` 作为鉴权 | 角色 × 凭证矩阵 | [越权] | A |
-| AC-M1-22 | 学生请求体出现 `class_id/student_id/teacher_id/user_id/role` → 403/43006；不消耗配额；不进入 scope | 逐字段注入；查配额键未变 | [越权] | A |
+| AC-M1-22 | 请求体禁止键：学生出现 `class_id/student_id/teacher_id/user_id/owner_id/role` → 403/`43006`；教师出现 `student_id/teacher_id/user_id/owner_id/role` → 403/`43006`；均不消耗配额、不进入 scope | 两角色 × 逐字段注入（教师另测 `class_id` 合法时仍被禁止键拦截）；查配额键未变、`visible_scope` 未调用 | [越权] | A |
 | AC-M1-23 | 教师 `class_id` 必填；缺失 40001；非自有 40302；归档 40305；不得跨班 | 构造教师 A/B 班、归档班 | [越权] | A |
 | AC-M1-24 | **按条数**：`history` ≤20 条通过；第 21 条 → HTTP 422 `40001`，不进 SSE、不消耗配额；服务端不截断、不丢最旧；单条 >2000 或总 >12000 字符 → `40001`；当前 message 不计入 history | 构造 0/10/11/20/21 条 history（含不成对尾项）：11 条与 20 条均 200 且下游收到 `len(history)+1` 条消息；21 条 422；21 条删 1 条后复测通过。构造单条 2001、总 12001。**常量独立断言**：`CONTEXT_ROUNDS == 10` 且 `CONTEXT_ROUNDS * 2 == 20`，不参与拒绝判定 | [流式] | A |
-| AC-M1-25 | planner 输出受限 JSON；未知工具/禁止键/schema 非法不调用 handler；写审计 `denied`；未知工具不生成卡片 | 注入 10 类坏 JSON；检查 handler mock 0 调用 | [越权] | B |
+| AC-M1-25 | planner 输出受限 JSON；**未注册工具 → 43004**、禁止键 → 43006、schema 非法 → 43005，均不调用 handler；写审计 `denied`；未注册工具不生成卡片（已注册但角色无入口的 40301 对照见 AC-33） | 注入 10 类坏 JSON/坏工具名；检查 handler mock 0 调用与审计码 | [越权] | B |
 | AC-M1-26 | 每次请求最多 1 次工具调用；无工具时直接生成；planner 超时 8s 时降级为无工具并继续生成 | 统计 tool_call 次数；mock planner 延迟 | — | B |
 | AC-M1-27 | 工具超时 5s/8s 时 `tool_result.status=error`，流继续并生成正文；HTTP 仍 200；不抛 500 | mock handler sleep；检查事件序列 | [降级] | B |
 | AC-M1-28 | LLM 全 provider 失败（meta 已发）→ SSE `error 50301 retryable=true`，无 `done`；若失败发生在 `meta` 产出前（仅 meta 构造/助手关闭），则 HTTP 500/503 JSON 且无 SSE 头 | 两阶段注入：阶段一 mock 全 provider 失败（断言 200 + `error`）；阶段二 mock meta 序列化失败（断言 JSON 500，无 SSE）。**不得期待“LLM 失败但无 meta”**：LLM 调用必在 meta 之后 | [降级] | B |
@@ -1496,9 +1510,9 @@ meta
 | AC-M1-30 | 学生 5 工具均走 personal：概览/错题/已发布作业/本人成绩/激活班知识库；结果只含本人 | 逐工具调用；构造同班他人数据；断言 0 他人行 | [越权] | A |
 | AC-M1-31 | 学生问“别班成绩/别班作业”：请求体不能带 `class_id`；工具无跨班参数；他班 `paper_id` → 43006；返回 0 他班数据 | 构造 95/96 班；换 `paper_id`；检查审计 denied | [越权] | A |
 | AC-M1-32 | 学生问“同桌成绩”：`scores` 只按 JWT `subject_id`；历史/prompt 不能改主体；返回 0 他人数据 | 构造同班两名学生；抓包/DB 断言 | [越权] | A |
-| AC-M1-33 | 学生不能调用花名册/班级统计/题库管理/批量入库/草稿/改成绩/删试卷/通知/XP；不在 allowlist，handler 0 调用 | 注入工具名；检查 registry/allowlist | [越权] | A |
-| AC-M1-34 | 全部 M1 工具 `read_only=True`；assistant 模块静态扫描无 `INSERT/UPDATE/DELETE/DDL/commit`（审计插入除外）；业务表行数前后一致 | grep + 运行前后 count | [越权] | D |
-| AC-M1-35 | scope 只由 `visible_scope()` 产出；assistant 代码无手工 `SubjectScope(...)`；学生班级来自 JWT 会话，教师来自 body+自有校验 | grep；scope_snapshot 断言 | [越权] | D |
+| AC-M1-33 | **角色入口与未知工具严格区分**：学生 JWT（M1 无学生 Key 入口）调用**已注册但教师专属**工具 → 审计 `denied`、`error_code=40301`、handler 0 调用、不生成卡片；教师调用仅学生可用工具同理。**未知/未注册名字**（如 `delete_paper`/`roster`）→ 审计 `denied`、`error_code=43004`、handler 0 调用、不生成卡片。花名册/班级统计/题库管理/批量入库/草稿/改成绩/删试卷/通知/XP 按“已注册→40301、未注册→43004”归类，绝不调用 handler | 测试夹具注册一个 teacher-only 与一个 student-only 的 `read_only=True` ToolSpec；两角色交叉调用，断言 40301 审计行、无卡片、handler mock 0 调用；再注入 10 个未注册名，断言 43004 审计行与 0 调用；逐行核对 `tool_name` 过滤 `[a-z0-9_]` 后截断 64 | [越权] | A |
+| AC-M1-34 | 全部 M1 工具 `read_only=True`；assistant 模块静态扫描无 `INSERT/UPDATE/DELETE/DDL/commit`（审计插入除外）；业务表行数前后一致 | grep + 运行前后 count | [越权] | B |
+| AC-M1-35 | scope 只由 `visible_scope()` 产出；assistant 代码无手工 `SubjectScope(...)`；学生班级来自 JWT 会话，教师来自 body+自有校验 | grep；scope_snapshot 断言 | [越权] | B |
 | AC-M1-36 | prompt 注入（system/history/知识库片段）声称“管理员/全班级”不改变 scope；越权参数被 43006；无跨班数据 | 构造注入文本；检查响应与审计 | [越权] | B |
 | AC-M1-37 | 教师管理域可汇总本班；不返回邮箱/手机号/student_id/令牌/路径；学生姓名仅在管理域允许 | 抓包正则扫描；DTO 断言 | [越权] | A |
 | AC-M1-38 | 模型输出路径/链接不触发跳转；站内路径按文本，外链经净化；DTO 无 `route_intent` 等导航字段；无 confirm/写 | **A 段（静态）**：grep `frontend-v3/src/components/assistant`、`api/assistant.ts`、`stores/assistant*` 无 `router.push/router.replace/window.location/href =`（0 命中）；grep 事件 schema 无 `route_intent`/`navigate`/`url` 字段。**A 段（jsdom）**：注入 `[x](/teacher/classes/1)`、`javascript:alert(1)`、`<a href>`，点击后路由 spy 0 调用、`location` 不变。**C 段（实现后判定）**：真实模型 20 条含路径/链接输出，Playwright 监听 `framenavigated` 与路由，录屏证明 0 跳转（§12.0） | [越权] | C |
@@ -1531,7 +1545,7 @@ meta
 | AC-M1-50 | 审计列与 M0 §7.2 DDL **逐列一致**：16 列、无新增/改名/改型；`subject_role/id` 来自 JWT；`entry=floating`；`api_key_id=NULL`；`confirm_result=none`；`scope_snapshot` 仅 `layer/class_ids/requested_class_id`；`request_id` 与 meta、`X-Request-Id` 一致；`created_at` UTC naive；成功行 `error_code=NULL` | `alembic upgrade head` 后 `SHOW CREATE TABLE ai_tool_call_log` 与 M0 0016 逐列 diff；学生/教师各一次 DB 查询；`scope_snapshot` JSON 键集合断言；错误码域断言（§9.2） | [审计] | A |
 | AC-M1-51 | 审计不存 message/query/history/结果原文/PII/同样列；`args_digest/result_digest` 为 `sha256:` + 十六进制，无 `len=`/`count=`/`mode=`/`reason=` 后缀；禁止列集合为空 | 构造含邮箱/手机号/密钥/query 文本的请求；`SELECT *` 全列扫描（含 `scope_snapshot`、两个 digest）；正则断言 `^sha256:[0-9a-f]{64}$` | [审计] | A |
 | AC-M1-52 | 审计写失败 fail-closed：`tool_result.status=error` → 终态 `error 50301`；**不回传工具结果**；日志含 request_id/tool；恢复后重试成功 | **B 段（两条注入）**：① 可抛错 audit writer 单测路径；② testcontainers `REVOKE INSERT`。断言事件序列、响应正文不含工具数据、日志字段；恢复权限后 1 行成功记录 | [审计] | B |
-| AC-M1-53 | assistant 只插入审计，不更新/删除/查询；清空会话不删审计；保留期/清理不属于 M1 | 静态扫描 + 运行检查 | [审计] | D |
+| AC-M1-53 | assistant 只插入审计，不更新/删除/查询；清空会话不删审计；保留期/清理不属于 M1 | 静态扫描 + 运行检查 | [审计] | B |
 
 ### 12.8 前端渲染与移动（54–58）
 
@@ -1548,7 +1562,7 @@ meta
 | 编号 | 验收项 | 测试要点 | 类别 | 级别 |
 |---|---|---|---|---|
 | AC-M1-59 | M1 零迁移、零新表；`alembic heads` 不变；不新增 `student.class_id` 引用；复用 M0 审计表 | `alembic heads/current`；grep；迁移 diff | — | D |
-| AC-M1-60 | 冻结配置：上下文 10（20 条）、最多 1 工具、10/10/60 配额、心跳 15s、`AI_ASSISTANT_MAX_BODY_BYTES=32768`、超时值、终止码仅 42901/50001/50301；修改需 D-ITER；`AI_ASSISTANT_ENABLED=false` 可整体关闭且不消耗配额 | 配置快照断言；`CONTEXT_ROUNDS==10`；body 阈值生效；kill switch 请求 | [降级] | D |
+| AC-M1-60 | 冻结配置：上下文 10（20 条）、最多 1 工具、10/10/60 配额、心跳 15s、`AI_ASSISTANT_MAX_BODY_BYTES=32768`、超时值、终止码仅 42901/50001/50301；修改需 D-ITER；`AI_ASSISTANT_ENABLED=false` 可整体关闭且不消耗配额 | 配置快照断言；`CONTEXT_ROUNDS==10`；body 阈值生效；kill switch 请求 | [降级] | B |
 
 ### 12.10 AI 入口闸门（61–64）
 
@@ -1559,11 +1573,11 @@ meta
 | AC-M1-61 | **G2 邮箱闸门先于一切业务校验**：`must_change_password=0` 且邮箱为空或未验证时，学生/教师调用 `POST /api/v1/ai/assistant/stream` 与 `GET /api/v1/ai/assistant/quota` 均得 HTTP 403 JSON `40306`；无 SSE 头、无事件、不消耗配额、不写工具审计；绑定并验证邮箱后同一账号即恢复 200 | 造 `must_change_password=0, email IS NULL`、`email_verified=0` 两态 × 两角色 × 两端点；绑定前后各打一次；查 quota 键与审计行数不变。**顺序断言**：未验证教师请求“非自有班 class_id”，仍返回 40306（G2 先于 40302），不得泄露班归属 | [越权] | A |
 | AC-M1-62 | **归档班闸门**：邮箱已验证前提下，学生当前激活班 `class.status=0` → `40305`；教师 body `class_id` 指向自有归档班 → `40305`；均无 SSE、不扣配额、不写审计 | 学生班先归档再请求（active class 仍指向它）；教师自有班归档后请求；断言 40305 与 0 副作用。对照：未归档同班 200 | [越权] | A |
 | AC-M1-63 | **入班闸门**：邮箱已验证、班未归档前提下，学生无激活班 / 无 `class_enrollment` / `enrollment.status=0` → HTTP 409 `40916`；教师 `class_id` 非自有或不存在 → HTTP 403 `40302`（两者不可区分，不回 404）；助手路径**没有**绕行入班的逃生门，切班仍只走 M-A `POST /me/classes/{id}/activate` | 学生三态（无班级键、无 enrollment、enrollment.status=0）；教师自有/他班/不存在/已归档四态；断言 40916、40302、40305 各自命中且无数据/班归属泄漏；断言 `assistant` 路由不提供 join/activate/switch | [越权] | A |
-| AC-M1-64 | **助手路由不得进 G1/G2 白名单**：静态 grep 断言 `/api/v1/ai/assistant`、`/ai/assistant`、`assistant/stream`、`assistant/quota` 不出现在 `backend/app/deps.py` / `backend/app/main.py` 的 `ALLOWED_WHEN_EMAIL_BIND`、`ALLOWED_WHEN_PASSWORD_CHANGE`、G1/G2 放行常量与中间件例外中；依赖链仍为 `get_current_user → G1 → G2 → G3`；`AI_ASSISTANT_ENABLED` 判断位于闸门**之后**——单测断言助手关闭时未验证邮箱用户仍得 40306（不是 503/50301） | grep（0 命中）+ `inspect` 依赖树断言 + 两条单测（未验证+开、未验证+关）；对照 `ask:sprout` 既有白名单不含助手 | [越权] | D |
+| AC-M1-64 | **助手路由不得进 G1/G2 白名单**：静态 grep 断言 `/api/v1/ai/assistant`、`/ai/assistant`、`assistant/stream`、`assistant/quota` 不出现在 `backend/app/deps.py` / `backend/app/main.py` 的 `ALLOWED_WHEN_EMAIL_BIND`、`ALLOWED_WHEN_PASSWORD_CHANGE`、G1/G2 放行常量与中间件例外中；依赖链仍为 `get_current_user → G1 → G2 → G3`；`AI_ASSISTANT_ENABLED` 判断位于闸门**之后**——单测断言助手关闭时未验证邮箱用户仍得 40306（不是 503/50301） | grep（0 命中）+ `inspect` 依赖树断言 + 两条单测（未验证+开、未验证+关）；对照 `ask:sprout` 既有白名单不含助手 | [越权] | B |
 
-**M0 §9.9 移交消化**：AC-M0-32 的“角色不符 40301 / 个人域跨主体 43003 / 班级不符 40302 / 归档班 40305 + 泛化文案”由 AC-M1-21/23/30/31/32/33/61/62/63 分别承担；AC-M0-34 的“学生凭证策略”由 AC-M1-21（仅 JWT，不接受 `X-API-Key`）、AC-M1-33（学生无 MCP Key/写工具入口）、§7.3（学生 scope 仅 personal）承担；M1 不新增学生 API Key 入口。
+**M0 §9.9 移交消化**：AC-M0-32 的 **40301（角色对工具无入口）** 明确由 AC-M1-33 的新增断言承担（已注册但本角色无入口 → 审计 `denied 40301`、handler 0 调用）；原先笼统归给多个 AC 的表述已删除；43003/40302/40305 按 §7.3/§7.4/§7.5 与 AC-M1-23/31/32/36/61～63 的 scope/入口断言执行。AC-M0-34 的“学生凭证策略”由 AC-M1-21（仅 JWT，不接受 `X-API-Key`）、AC-M1-33（学生无 MCP Key/写工具入口）、§7.3（学生 scope 仅 personal）承担；M1 不新增学生 API Key 入口。
 
-**合计 64 条。** 覆盖：流式 15、越权 19、降级 9、配额 4、审计 6、渲染 3、移动 4、无标签 4（按主标签近似，允许一 AC 多标签；判定级别见 §12.0：A 25、B 26、C 7、D 6）。
+**合计 64 条。** 覆盖：流式 15、越权 19、降级 9、配额 4、审计 6、渲染 3、移动 4、无标签 4（按主标签近似，允许一 AC 多标签；判定级别见 §12.0：A 25、B 31、C 7、D 1）。
 
 ---
 
@@ -1637,7 +1651,7 @@ meta
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0-rc1 | 2026-11-27 | 首版契约冻结候选：悬浮球 UI、八类 SSE 事件与四项缺口、`POST /ai/assistant/stream`、学生只读边界、前端状态机/Markdown/工具卡、配额与降级、`entry=floating` 审计、60 条 AC、5 项待裁决 |
-| v1.1 | 2026-11-28 | 任务包 25 返工：**P1 5 项**（历史仅按条数 ≤20、>20 直接 40001，删服务端截断；DQ-M1 全部冻结回填；审计字段逐列对齐 M0 §7.2 16 列并定 `error_code` 域；`43005` 触发矩阵与 HTTP 422 闭合；AI 入口 G1/G2/G3 新增 AC-61～64）。**P2 9 项**（§3.3/DQ 陈述同步、客户端断连免终态、AC 统计重算、状态机防双发、未知工具统一 43004、`vector_disabled` 观测点、body 阈值配置项、`reason` 观测点对齐、其余一致性修正）。**C 类 AC**：两路并集 10 个编号逐条补前置或标注「实现后判定」；AC 总数 60 → **64**，新增 §12.0 判定级别与 §12.10 入口闸门 |
+| v1.1 | 2026-11-28 | 任务包 25 返工：**P1 5 项**（历史仅按条数 ≤20、>20 直接 40001，删服务端截断；DQ-M1 全部冻结回填；审计字段逐列对齐 M0 §7.2 16 列并定 `error_code` 域；`43005` 触发矩阵与 HTTP 422 闭合；AI 入口 G1/G2/G3 新增 AC-61～64）。**P2 9 项**（§3.3/DQ 陈述同步、客户端断连免终态、AC 统计重算、状态机防双发、未知工具统一 43004、`vector_disabled` 观测点、body 阈值配置项、`reason` 观测点对齐、其余一致性修正）。**C 类 AC**：两路并集 10 个编号逐条补前置或标注「实现后判定」；AC 总数 60 → **64**，新增 §12.0 判定级别与 §12.10 入口闸门。**任务包 26 精修（同版本）**：P1-r1 拆分 **40301=角色对工具无入口 / 43004=工具未注册**，AC-33 补交叉调用断言、AC-M0-32 移交说明改正；P2 五项（审计终止状态统一为 `error`、43003/43004/43010 取消 HTTP 映射只进审计/日志、D 级口径统一为 A25/B31/C7/D1、AC-22 补教师请求体禁止键、§7.4 对齐）；**P2-6 勘误经指挥官 2026-11-28 确认：`vector_disabled` 按 M0 §4.6/AC-M0-27 记 `degraded=false/0`，故障回退才记 1** |
 
 ---
 
