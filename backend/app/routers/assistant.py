@@ -6,6 +6,7 @@ import json
 import uuid
 
 from fastapi import APIRouter, Depends, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -69,6 +70,7 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
     outcome = None
     degraded = False
     plan_failure = False
+    fixed_text = ""
     if isinstance(plan, PlanFailure):
         plan_failure = True
         try:
@@ -89,8 +91,8 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
             call_id = "tc_" + uuid.uuid4().hex[:8]
             yield _sse("tool_call", {"call_id": call_id, "tool_name": plan.tool_name, "layer": ctx.scope.layer})
             yield _sse("tool_result", {"call_id": call_id, "status": "denied", "summary": "无法执行该操作", "elapsed_ms": 0})
-        plan = None  # 不执行 handler；继续生成固定说明
-        generate_hint = "无法执行该操作"
+        plan = None  # 不执行 handler；继续固定说明
+        fixed_text = "无法执行该操作"
     elif isinstance(plan, ToolPlan):
         call_id = "tc_" + uuid.uuid4().hex[:8]
         summary_args = {
@@ -124,19 +126,19 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
                 "elapsed_ms": 0,
             },
         )
-        generate_hint = ""
     else:
-        generate_hint = ""
+        pass
 
     try:
         if outcome is not None:
             text = assistant_service.generate(ctx, outcome)
         elif plan_failure:
-            text = generate_hint
+            text = fixed_text or assistant_service.NO_DATA_TEXT
         else:
-            text = assistant_service.generate(ctx, None)
+            # 无工具/工具被拒时绝不调用 LLM 补数据，固定安全文案防编造
+            text = assistant_service.NO_DATA_TEXT
         if not text:
-            text = "暂时无法获取所需数据，请换个问题试试。"
+            text = assistant_service.NO_DATA_TEXT
     except assistant_service.AssistantUnavailable:
         yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
         return
@@ -179,10 +181,12 @@ async def stream(
     if current.role == "teacher" and payload.class_id is None:
         return _fail(ErrorCode.VALIDATION_ERROR, "教师必须提供 class_id", 422)
     try:
-        scope = visible_scope(
-            db,
-            current,
-            requested_class_id=payload.class_id if current.role == "teacher" else None,
+        scope = await run_in_threadpool(
+            lambda: visible_scope(
+                db,
+                current,
+                requested_class_id=payload.class_id if current.role == "teacher" else None,
+            )
         )
     except ScopeError:
         code = ErrorCode.CLASS_FORBIDDEN if current.role == "teacher" else ErrorCode.MCP_SUBJECT_PARAM_FORBIDDEN
@@ -202,7 +206,7 @@ async def stream(
         scope=scope,
         class_id=class_id,
     )
-    quota = assistant_quota.reserve(current)
+    quota = await run_in_threadpool(assistant_quota.reserve, current)
     denial = None if quota.allowed else quota.reason
     return StreamingResponse(
         _events(ctx, denial, db),

@@ -270,3 +270,39 @@ def test_quota_cooldown(client, student, monkeypatch):
     assert assistant_quota.reserve(ctx).allowed is True
     second = assistant_quota.reserve(ctx)
     assert second.allowed is False and second.reason == "cooldown"
+
+
+def test_no_tool_fixed_text_and_llm_zero(client, student, monkeypatch):
+    _allow(monkeypatch)
+    called = []
+    monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: None)
+    monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: called.append(1) or "编造")
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body(message="最近 30 天错题"))
+    events = _events(response)
+    text = "".join(e[1].get("content", "") for e in events if e[0] == "delta")
+    assert not called
+    assert text == assistant_service.NO_DATA_TEXT
+    assert events[-1][1]["finish_reason"] == "stop"
+
+
+def test_tool_denied_fixed_text_and_llm_zero(client, student, monkeypatch):
+    _allow(monkeypatch)
+    called = []
+    monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: PlanFailure(43006, "scores", {"student_id": 2}))
+    monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: called.append(1) or "编造")
+    monkeypatch.setattr(assistant_service, "audit_tool", lambda *a, **k: None)
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
+    events = _events(response)
+    text = "".join(e[1].get("content", "") for e in events if e[0] == "delta")
+    assert not called and text == "无法执行该操作"
+
+
+def test_degraded_tool_marks_done_and_uses_tool_data(client, student, monkeypatch):
+    _allow(monkeypatch)
+    outcome = assistant_tools.ToolOutcome("ok", {"items": [], "degraded": True}, "降级", degraded=True)
+    monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("knowledge_search", {"query": "光合作用"}))
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan: outcome)
+    monkeypatch.setattr(assistant_service, "generate", lambda ctx, out: "仅根据工具结果：无数据")
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
+    events = _events(response)
+    assert next(e for e in events if e[0] == "done")[1]["degraded"] is True
