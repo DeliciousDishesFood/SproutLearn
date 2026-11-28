@@ -4,23 +4,50 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any, Callable
 
 import httpx
 import redis
 from loguru import logger
 from websockets import connect
+from websockets.exceptions import ConnectionClosedError
 
 from app.config import get_settings
 from app.redis_client import get_redis_client
 from app.services.bot_chat_service import split_for_qq
 from app.services.qq_bot import client
+from app.utils import cache_keys
 
 GATEWAY_URL = "https://api.sgroup.qq.com/gateway"
 INTENTS = 1 << 25  # GROUP_AT_MESSAGE_CREATE / C2C 消息事件
 RECONNECT_SECONDS = 5
 # 事件去重窗口：覆盖平台重投/断线重连的常见重放时间。
 EVENT_DEDUPE_TTL_SECONDS = 600
+GATEWAY_STATUS_TTL_SECONDS = 30
+GATEWAY_STATUS_REFRESH_SECONDS = 15
+
+
+def write_gateway_status(status: str, *, since: float | None = None, close_code: int | str | None = None) -> None:
+    payload = {
+        "status": status,
+        "since": int(since if since is not None else time.time()),
+        "close_code": close_code,
+    }
+    try:
+        get_redis_client().set(
+            cache_keys.QQ_GATEWAY_STATUS,
+            json.dumps(payload, ensure_ascii=False),
+            ex=GATEWAY_STATUS_TTL_SECONDS,
+        )
+    except redis.RedisError as exc:
+        logger.warning("qq gateway status redis unavailable: {}", type(exc).__name__)
+
+
+async def _status_heartbeat(since: float) -> None:
+    while True:
+        await asyncio.sleep(GATEWAY_STATUS_REFRESH_SECONDS)
+        write_gateway_status("ready", since=since)
 
 
 def claim_event(event_id: str) -> bool:
@@ -71,7 +98,9 @@ async def _heartbeat(ws, interval: float, state: dict[str, Any]) -> None:
 async def run_gateway(on_event: Callable[[dict[str, Any]], Any]) -> None:
     while True:
         token = ""
+        since = time.time()
         try:
+            write_gateway_status("connecting", since=since)
             token = client.get_app_access_token()["access_token"]
             url = await fetch_gateway_url(token)
             async with connect(url, ping_interval=None, close_timeout=5) as ws:
@@ -102,6 +131,9 @@ async def run_gateway(on_event: Callable[[dict[str, Any]], Any]) -> None:
                             continue
                         if op == 0 and payload.get("t") == "READY":
                             logger.info("qq gateway READY")
+                            write_gateway_status("ready", since=since)
+                            if "status_task" not in state:
+                                state["status_task"] = asyncio.create_task(_status_heartbeat(since))
                             continue
                         if op == 0 and payload.get("t") in (
                             "GROUP_AT_MESSAGE_CREATE",
@@ -119,10 +151,18 @@ async def run_gateway(on_event: Callable[[dict[str, Any]], Any]) -> None:
                                 await _send_reply(reply)
                 finally:
                     hb.cancel()
+                    status_task = state.get("status_task")
+                    if status_task is not None:
+                        status_task.cancel()
         except asyncio.CancelledError:
             raise
+        except ConnectionClosedError as exc:
+            logger.warning("qq gateway closed code={} reason={}", exc.code, (exc.reason or "")[:120])
+            write_gateway_status("disconnected", close_code=exc.code)
+            await asyncio.sleep(RECONNECT_SECONDS)
         except Exception as exc:  # noqa: BLE001 - 网关失败重连
             logger.warning("qq gateway disconnected: {}", type(exc).__name__)
+            write_gateway_status("disconnected", close_code=type(exc).__name__)
             await asyncio.sleep(RECONNECT_SECONDS)
 
 

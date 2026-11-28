@@ -87,7 +87,10 @@ def _view(config: ClassBotConfig | None, class_id: int) -> dict[str, Any]:
 def get_config(db: Session, current: CurrentUser, *, class_id: int) -> dict[str, Any]:
     require_owned_class(db, class_id, current.user_id)
     config = db.query(ClassBotConfig).filter(ClassBotConfig.class_id == class_id).one_or_none()
-    return _view(config, class_id)
+    view = _view(config, class_id)
+    # 供前端轮询网关在线状态：避免 chip 只能靠「点测试」才刷新（D-4）
+    view["gateway_status"] = _gateway_status()
+    return view
 
 
 def save_config(
@@ -140,11 +143,26 @@ def save_config(
     return _view(config, class_id)
 
 
+def _gateway_status() -> dict[str, Any]:
+    try:
+        raw = _redis().get(cache_keys.QQ_GATEWAY_STATUS)
+        if not raw:
+            return {"status": "unknown", "since": None, "close_code": None}
+        data = json.loads(raw)
+        return {
+            "status": str(data.get("status") or "unknown"),
+            "since": data.get("since"),
+            "close_code": data.get("close_code"),
+        }
+    except Exception:  # noqa: BLE001
+        return {"status": "unknown", "since": None, "close_code": None}
+
+
 def test_config(db: Session, current: CurrentUser, *, class_id: int) -> dict[str, Any]:
     require_active_class(db, class_id, current.user_id)
     config = db.query(ClassBotConfig).filter(ClassBotConfig.class_id == class_id).one_or_none()
     if config is None:
-        raise AppException(ErrorCode.VALIDATION_ERROR, "请先保存机器人配置")
+        raise AppException(ErrorCode.VALIDATION_ERROR, "请先保存机器人配置", http_status=400)
     app_id = (_settings.qq_bot_app_id or "").strip()
     credential = (_settings.qq_bot_app_secret or "").strip()
     if not app_id or not credential:
@@ -212,12 +230,18 @@ def test_config(db: Session, current: CurrentUser, *, class_id: int) -> dict[str
     return {
         "ok": ok,
         "message": message,
+        "gateway_status": _gateway_status(),
         "expires_in": expires_in,
         "last_check_at": fmt_dt(config.last_check_at),
         "last_check_status": config.last_check_status,
         "group_bound": bool(config.group_openid),
         "group_openid_tail": group_tail,
         "active_message_status": active_status,
+        "reason": (
+            "qq_permission_denied"
+            if active_status == "qq_permission_denied"
+            else (None if ok else "token_failed")
+        ),
         "active_message_hint": (
             "token/gateway 正常不代表群主动消息已获授权；请群主在手机 QQ 群设置中"
             "开启机器人主动发言权限后再重试。"

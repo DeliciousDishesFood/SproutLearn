@@ -949,6 +949,12 @@ export interface BotTestResult {
   expires_in: number | null
   last_check_at: string | null
   last_check_status: string
+  reason?: string | null
+  gateway_status?: {
+    status: 'ready' | 'connecting' | 'disconnected' | 'unknown' | string
+    since: number | null
+    close_code: number | string | null
+  }
   group_bound?: boolean
   group_openid_tail?: string | null
   active_message_status?: 'sent' | 'failed' | 'skipped' | 'qq_permission_denied' | 'unknown' | string

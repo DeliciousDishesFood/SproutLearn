@@ -5,7 +5,7 @@ import BaseField from '@/components/ui/BaseField.vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import { botApi } from '@/api/bot'
-import { toUserMessage } from '@/api/client'
+import { isApiError, toUserMessage } from '@/api/client'
 import type { BotChatMode, BotConfig, BotConfigPayload, BotTestResult, GroupBindCode } from '@/api/contract'
 import { formatDateTime } from '@/utils/format'
 import { useToast } from '@/composables/useToast'
@@ -77,10 +77,28 @@ const dirty = computed(() => {
 
 const savedTestStatus = computed(() => {
   const status = config.value?.last_check_status ?? 'never'
-  if (status === 'ok') return { text: '连接正常', tone: 'lime' as const }
-  if (status === 'failed') return { text: '连接失败', tone: 'danger' as const }
+  if (status === 'ok') return { text: '成功', tone: 'lime' as const }
+  if (status === 'failed') return { text: '失败', tone: 'danger' as const }
   return { text: '未检测', tone: 'plain' as const }
 })
+
+const gatewayBadge = computed(() => {
+  const status = testResult.value?.gateway_status?.status
+  if (status === 'ready') return { text: '在线', tone: 'lime' as const }
+  if (status === 'connecting') return { text: '连接中', tone: 'amber' as const }
+  if (status === 'disconnected') return { text: '离线', tone: 'danger' as const }
+  return { text: '未知', tone: 'plain' as const }
+})
+
+const enabledBadge = computed(() =>
+  config.value?.enabled
+    ? { text: '已启用', tone: 'lime' as const }
+    : { text: '未启用', tone: 'plain' as const },
+)
+
+const permissionDenied = computed(
+  () => testResult.value?.reason === 'qq_permission_denied' || testResult.value?.active_message_status === 'qq_permission_denied',
+)
 
 const groupBound = computed(() => Boolean(config.value?.group_openid))
 
@@ -154,15 +172,15 @@ async function test(): Promise<void> {
       }
     }
   } catch (error) {
-    testResult.value = {
-      ok: false,
-      message: toUserMessage(error),
-      expires_in: null,
-      last_check_at: null,
-      last_check_status: 'failed',
-    }
-    if (config.value) {
-      config.value = { ...config.value, last_check_status: 'failed', last_check_at: null }
+    // 按业务码分支：配置缺失/归档/网络错误不伪造 last_check_status
+    if (isApiError(error) && error.code === 40001) {
+      errorText.value = '请先保存机器人配置'
+    } else if (isApiError(error) && error.code === 40305) {
+      errorText.value = '班级已归档'
+    } else if (isApiError(error)) {
+      errorText.value = toUserMessage(error)
+    } else {
+      errorText.value = '请求失败，请检查网络'
     }
   } finally {
     testing.value = false
@@ -206,9 +224,12 @@ onBeforeUnmount(() => {
   <section class="card stack">
     <header class="card__head">
       <h2>QQ 机器人</h2>
-      <BaseBadge :tone="config?.enabled ? 'lime' : 'plain'">
-        {{ config?.enabled ? '已启用' : '未启用' }}
-      </BaseBadge>
+      <span class="row row--wrap">
+        <BaseBadge :tone="gatewayBadge.tone">机器人进程：{{ gatewayBadge.text }}</BaseBadge>
+        <BaseBadge :tone="enabledBadge.tone">本班机器人：{{ enabledBadge.text }}</BaseBadge>
+        <BaseBadge :tone="savedTestStatus.tone">上次检测：{{ savedTestStatus.text }}</BaseBadge>
+        <BaseBadge v-if="permissionDenied" tone="amber">主动发言权限未开通（不影响 @ 回复）</BaseBadge>
+      </span>
     </header>
 
     <p v-if="loading" class="loading-line">正在读取机器人配置…</p>
@@ -239,7 +260,7 @@ onBeforeUnmount(() => {
             <template v-if="config?.last_check_at">最近 {{ formatDateTime(config.last_check_at) }}。</template>
             <template v-if="dirty"> 当前有未保存修改，请先保存再测试。</template>
           </p>
-          <BaseButton size="sm" :loading="testing" :disabled="dirty || saving" @click="test">
+          <BaseButton size="sm" :loading="testing" :disabled="dirty || saving || !config" @click="test">
             测试连通性
           </BaseButton>
         </li>

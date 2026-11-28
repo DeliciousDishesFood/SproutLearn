@@ -121,7 +121,7 @@ def test_bot_group_code_and_no_config_test(client, teacher_token, klass):
         f"/api/v1/classes/{klass['id']}/bot-config/test",
         headers=auth(teacher_token),
     )
-    assert no_config.status_code == 422
+    assert no_config.status_code == 400
     assert no_config.json()["code"] == 40001
 
     code = client.post(

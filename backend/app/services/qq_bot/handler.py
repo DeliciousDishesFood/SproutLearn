@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 from loguru import logger
@@ -383,7 +384,7 @@ def _do_scores(db: Session, *, binding: QqBinding, class_id: int) -> str:
     return "\n".join(lines)
 
 
-def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
+def _handle_event_impl(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
     group_openid, openid, content = _event_context(event)
     if not content or not openid:
         return None
@@ -577,3 +578,26 @@ def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
         group_openid=group_openid,
         user_openid=openid,
     )
+
+
+def handle_event(db: Session, event: dict[str, Any]) -> dict[str, Any] | None:
+    """成功收发 INFO：message_type / intent / 耗时；不含正文与完整 openid。"""
+    started = time.perf_counter()
+    message_type = str(event.get("t") or event.get("message_type") or "unknown")
+    d = event.get("d") if isinstance(event.get("d"), dict) else {}
+    openid = str(_author_openid(d) or "")
+    command = clean_content(str(d.get("content") or "")).partition(" ")[0][:32]
+    ok = False
+    try:
+        reply = _handle_event_impl(db, event)
+        ok = True
+        return reply
+    finally:
+        logger.info(
+            "qq message handled type={} intent={} ok={} elapsed_ms={} openid_tail={}",
+            message_type,
+            command or "-",
+            ok,
+            int((time.perf_counter() - started) * 1000),
+            openid[-4:] if openid else "-",
+        )

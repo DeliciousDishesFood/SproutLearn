@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import signal
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -122,10 +124,25 @@ async def run_worker() -> None:
         logger.warning("QQ_BOT_ENABLED=false，机器人 worker 不连接网关")
         return
     reminder = asyncio.create_task(_reminder_loop())
+    gateway_task = asyncio.create_task(gateway.run_gateway(_handle_event))
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        with suppress(NotImplementedError):
+            loop.add_signal_handler(sig, stop.set)
     try:
-        await gateway.run_gateway(_handle_event)
+        done, _ = await asyncio.wait(
+            {gateway_task, asyncio.create_task(stop.wait())},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if gateway_task in done:
+            gateway_task.result()
     finally:
         reminder.cancel()
+        gateway_task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await gateway_task
+        gateway.write_gateway_status("disconnected", close_code="worker_stopped")
 
 
 def main() -> None:
