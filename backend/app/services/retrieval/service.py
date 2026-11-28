@@ -114,9 +114,8 @@ def retrieve(
     original_len = len(query)
     text = query.strip()[:MAX_QUERY_CHARS]
     class_id = subject_scope.class_ids[0]
+    # 知识库文档是班级级资源；personal 层只用于工具的数据范围，不按 subject_id 过滤文档
     filters = {"class_id": class_id, "source_type": "knowledge_doc"}
-    if subject_scope.layer == "personal":
-        filters["subject_id"] = subject_scope.subject_id
     if not get_settings().vector_index_enabled:
         logger.info(f"assistant_retrieval reason=vector_disabled class_id={class_id}")
         return RetrievalResult(items=[], mode="disabled", degraded=False, original_len=original_len, reason="vector_disabled")

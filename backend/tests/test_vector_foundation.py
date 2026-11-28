@@ -81,7 +81,7 @@ def test_upsert_and_search_class_filter():
     assert "content" not in payload
 
 
-def test_retrieval_cross_class_and_subject_scope(monkeypatch):
+def test_retrieval_cross_class_scope(monkeypatch):
     from app.config import get_settings
     monkeypatch.setattr(get_settings(), "vector_index_enabled", True)
     store = FakeStore()
@@ -108,7 +108,8 @@ def test_retrieval_cross_class_and_subject_scope(monkeypatch):
         store=store,
         embedder=EmbeddingClient([FakeProvider()]),
     )
-    assert personal.items == []
+    # 知识库是班级级资源：personal 不按 subject_id 过滤文档
+    assert [item["class_id"] for item in personal.items] == [95]
     try:
         retrieve("x", SubjectScope(role="teacher", subject_id=2, class_ids=(), layer="management"), store=store, embedder=EmbeddingClient([FakeProvider()]))
         raise AssertionError("scope should be rejected")

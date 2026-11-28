@@ -14,6 +14,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { classesApi } from '@/api/classes'
 import { accountApi } from '@/api/account'
+import { reportApi } from '@/api/report'
 import { papersApi } from '@/api/papers'
 import { toUserMessage } from '@/api/client'
 import type { ClassDetail, InviteCodeInfo, PaperItem, StudentListItem } from '@/api/contract'
@@ -70,6 +71,31 @@ const tempCopied = ref(false)
 
 // ── 停用/恢复 ─────────────────────────────────────────────
 const statusTarget = ref<StudentListItem | null>(null)
+const reportStudentId = ref<number | null>(null)
+const reportFrom = ref(new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10))
+const reportTo = ref(new Date().toISOString().slice(0, 10))
+const reportLoading = ref(false)
+
+async function downloadTeacherReport(): Promise<void> {
+  if (!reportStudentId.value) return
+  reportLoading.value = true
+  try {
+    const blob = await reportApi.download(reportFrom.value, reportTo.value, {
+      class_id: classId.value,
+      student_id: reportStudentId.value,
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `学情报告_${reportFrom.value}_${reportTo.value}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    toast.error(toUserMessage(error))
+  } finally {
+    reportLoading.value = false
+  }
+}
 const statusSaving = ref(false)
 
 const restoreOpen = ref(false)
@@ -428,8 +454,17 @@ onMounted(async () => {
           action-label="查看全部"
           @action="statusFilter = 'all'"
         />
+        <div class="row row--wrap report-export" style="margin: 10px 0">
+          <select v-model="reportStudentId" class="input" aria-label="选择学生">
+            <option :value="null">选择学生</option>
+            <option v-for="s in filteredStudents" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </select>
+          <input v-model="reportFrom" type="date" class="input" aria-label="报告开始日期" />
+          <span>至</span>
+          <input v-model="reportTo" type="date" class="input" aria-label="报告结束日期" />
+          <BaseButton :loading="reportLoading" :disabled="!reportStudentId" @click="downloadTeacherReport">导出学情报告</BaseButton>
+        </div>
         <StudentTable
-          v-else
           :items="filteredStudents"
           :readonly="isArchived"
           @reset-password="openReset"

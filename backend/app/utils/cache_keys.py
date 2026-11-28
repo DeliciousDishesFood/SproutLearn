@@ -12,6 +12,7 @@ MCP_RATE = "mcp:rate:{key_id}"
 MCP_DAILY = "mcp:daily:{key_id}"
 ASSISTANT_DAILY = "ai:assistant:daily:{role}:{subject_id}:{date}"
 ASSISTANT_COOLDOWN = "ai:assistant:cooldown:{role}:{subject_id}"
+REPORT_HOUR = "ai:report:hour:{subject_id}:{hour}"
 QQ_BIND_CODE = "qq:bind:code:{code}"
 QQ_BIND_STUDENT = "qq:bind:student:{student_id}"
 QQ_BIND_ATTEMPT = "qq:bind:attempt:{openid}"
@@ -196,3 +197,7 @@ def assistant_daily_key(role: str, subject_id: int, date: str) -> str:
 
 def assistant_cooldown_key(role: str, subject_id: int) -> str:
     return ASSISTANT_COOLDOWN.format(role=role, subject_id=subject_id)
+
+
+def report_hour_key(subject_id: int, hour: str) -> str:
+    return REPORT_HOUR.format(subject_id=subject_id, hour=hour)

@@ -27,6 +27,8 @@ os.environ.update(
         "SESSION_IDLE_MINUTES": "30",
         "MCP_KEY_PEPPER": "test-mcp-pepper",
         "MCP_GATEWAY_ENABLED": "false",
+        "VECTOR_INDEX_ENABLED": "false",
+        "QDRANT_COLLECTION": "kb_chunks_test",
         "BCRYPT_ROUNDS": "4",
         "MYSQL_HOST": "127.0.0.1",
         "MYSQL_PORT": "3306",

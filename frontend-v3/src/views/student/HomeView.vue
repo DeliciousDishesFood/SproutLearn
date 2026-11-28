@@ -7,6 +7,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import BaseSkeleton from '@/components/ui/BaseSkeleton.vue'
 import { workbenchApi } from '@/api/workbench'
 import { notificationsApi } from '@/api/notifications'
+import { reportApi } from '@/api/report'
 import { toUserMessage } from '@/api/client'
 import type { ActivityDay, StudentWorkbench } from '@/api/contract'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +27,26 @@ const workbench = ref<StudentWorkbench | null>(null)
 const activity = ref<ActivityDay[]>([])
 const loading = ref(true)
 const errorText = ref('')
+const reportFrom = ref(new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10))
+const reportTo = ref(new Date().toISOString().slice(0, 10))
+const reportLoading = ref(false)
+
+async function downloadReport(): Promise<void> {
+  reportLoading.value = true
+  try {
+    const blob = await reportApi.download(reportFrom.value, reportTo.value)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `学情报告_${reportFrom.value}_${reportTo.value}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    errorText.value = toUserMessage(error)
+  } finally {
+    reportLoading.value = false
+  }
+}
 
 const pending = computed(() => workbench.value?.pending_papers ?? workbench.value?.pending ?? [])
 const recent = computed(() => workbench.value?.recent_scores ?? workbench.value?.recent ?? [])
@@ -72,6 +93,14 @@ onMounted(load)
       <h1>{{ greeting() }}，{{ auth.displayName }}</h1>
     </div>
     <div class="page-head__actions">
+      <div class="report-export">
+        <input v-model="reportFrom" type="date" class="input" aria-label="报告开始日期" />
+        <span>至</span>
+        <input v-model="reportTo" type="date" class="input" aria-label="报告结束日期" />
+        <button class="btn" :disabled="reportLoading" @click="downloadReport">
+          {{ reportLoading ? '生成中…' : '导出学情报告' }}
+        </button>
+      </div>
       <RouterLink class="btn" to="/student/growth">我的成长</RouterLink>
       <RouterLink class="btn btn--primary" to="/student/papers">去练习</RouterLink>
     </div>
@@ -202,3 +231,7 @@ onMounted(load)
     </section>
   </template>
 </template>
+
+<style scoped>
+.report-export { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+</style>

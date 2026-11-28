@@ -10,6 +10,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.answer_record import AnswerRecord
+from app.models.knowledge_chunk import KnowledgeChunk
+from app.models.knowledge_doc import KnowledgeDoc
 from app.models.attempt import Attempt
 from app.models.class_enrollment import ClassEnrollment
 from app.models.paper import Paper
@@ -34,7 +36,7 @@ class KnowledgeArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=500)
     top_k: int = Field(default=5, ge=1, le=8)
-    score_threshold: float = Field(default=0.35, ge=0, le=1)
+    score_threshold: float = Field(default=0.5, ge=0, le=1)
 
 
 @dataclass(frozen=True)
@@ -168,6 +170,19 @@ def knowledge_search(db: Session, ctx: ToolContext, args: KnowledgeArgs) -> Tool
     )
     if result.reason == "keyword_error":
         return ToolOutcome("error", {"class_id": ctx.class_id}, "知识库检索失败", degraded=True, error_code=50301)
+    enriched = []
+    for item in result.items:
+        chunk = db.get(KnowledgeChunk, item.get("knowledge_id"))
+        if chunk is None or chunk.class_id != ctx.class_id:
+            continue
+        doc = db.get(KnowledgeDoc, chunk.doc_id)
+        enriched.append(
+            {
+                **item,
+                "doc_name": (doc.title if doc else chunk.doc_name)[:120],
+                "excerpt": (chunk.content or "")[:240],
+            }
+        )
     return ToolOutcome(
         "ok",
         {
@@ -175,9 +190,9 @@ def knowledge_search(db: Session, ctx: ToolContext, args: KnowledgeArgs) -> Tool
             "mode": result.mode,
             "degraded": result.degraded,
             "original_len": result.original_len,
-            "items": result.items,
+            "items": enriched,
         },
-        f"检索到 {len(result.items)} 条片段",
+        f"检索到 {len(enriched)} 条片段",
         degraded=result.degraded,
     )
 
