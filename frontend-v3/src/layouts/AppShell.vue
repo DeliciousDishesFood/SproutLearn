@@ -27,6 +27,7 @@ import { useToast } from '@/composables/useToast'
 import { useTheme } from '@/composables/useTheme'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import ClassSwitcher from '@/components/business/ClassSwitcher.vue'
+import AssistantMount from '@/components/assistant/AssistantMount.vue'
 
 interface NavItem {
   label: string
@@ -359,10 +360,18 @@ onMounted(() => {
         </div>
       </Transition>
     </main>
+
+    <!-- 悬浮助手：登录态全局挂载，不随路由卸载；固定底栏页面可覆盖 --assistant-fab-lift。 -->
+    <AssistantMount />
   </div>
 </template>
 
 <style scoped>
+/* 桌面默认不抬高：有固定底栏的页面在自身布局里覆盖该变量。 */
+.app {
+  --assistant-fab-lift: 0px;
+}
+
 /* 内容区：与 .main 同构的纵向节奏，承载路由过渡。 */
 .page-swap {
   display: flex;

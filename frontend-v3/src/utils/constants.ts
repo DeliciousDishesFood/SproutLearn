@@ -56,6 +56,41 @@ export const PAGE_SIZE_MAX = 50
 export const PAGE_SIZE_OPTIONS = [10, 20, 50]
 export const TOAST_DURATION_MS = 4000
 
+/** M1 悬浮助手本地会话键与首次提示键（PRD §4.8 / §3.2）。 */
+export const ASSISTANT_STORAGE_KEY = 'sprout.assistant.sessions.v1'
+export const ASSISTANT_HINT_KEY = 'sprout.assistant.hint.v1'
+
+/** 工具卡片中文名（PRD §4.6 / 附录 B）；不展示英文工具名。 */
+export const ASSISTANT_TOOL_LABEL: Record<string, string> = {
+  study_overview: '学情概览',
+  wrong_questions: '错题本',
+  papers: '作业与试卷',
+  scores: '成绩',
+  knowledge_search: '知识库',
+}
+
+/** 助手文案：不显示内部错误码、堆栈、班级 ID（PRD §11.3）。 */
+export const ASSISTANT_ERROR_TEXT = {
+  START_FAILED: '助手启动失败，请重试',
+  INTERRUPTED: '回答中断',
+  DISCONNECTED: '连接中断',
+  TIMEOUT: '回答超时',
+  STOPPED: '已停止',
+  QUOTA_DAILY: '今日次数已用完',
+  QUOTA_COOLDOWN: '请 10 秒后再试',
+  QUOTA_UNKNOWN: '配额暂不可查',
+  SERVER: '助手暂时出错，请稍后重试',
+  UNAVAILABLE: '助手暂不可用，请稍后重试',
+  SCOPE_DENIED: '无权访问该范围',
+  TOOL_UNAVAILABLE: '数据暂时不可用',
+  TOOL_DENIED: '该范围无权访问',
+  TOOL_TIMEOUT: '超时',
+  TOOL_TIMEOUT_HINT: '工具超时，本次回答可能不完整',
+  TRUNCATED: '回答已达长度上限',
+  DEGRADED: '本次回答使用了降级检索',
+  STORAGE_DEGRADED: '本次会话不会保留',
+} as const
+
 /** 错误码（契约 §1.5）；前端只做映射，不新增业务码。 */
 export const ERROR_CODE = {
   OK: 0,

@@ -46,7 +46,7 @@ async function submit(): Promise<void> {
       invite_code: inviteCode.value,
       roster_no: rosterNo.value.trim() || undefined,
     })
-    // 学生端展示课程名，不暴露班级名。
+    // 学生端只展示课程名，不暴露教学班名。
     const name = (await courseNameOf(result.enrollment.class_id)) || '该课程'
     const no = result.enrollment.roster_no ? ` · 学号 ${result.enrollment.roster_no}` : ''
     if (result.already) {

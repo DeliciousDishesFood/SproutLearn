@@ -32,7 +32,7 @@ async function confirm(): Promise<void> {
   errorText.value = ''
   try {
     const result = await enrollmentsApi.enrollByQr({ token: token.value, confirm: true })
-    // 学生端展示课程名，不暴露班级名。
+    // 学生端只展示课程名，不暴露教学班名。
     const name = (await courseNameOf(result.enrollment.class_id)) || '该课程'
     const no = result.enrollment.roster_no ? `，学号 ${result.enrollment.roster_no}` : ''
     doneText.value = result.already
