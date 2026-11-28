@@ -1,0 +1,205 @@
+"""M1 五工具：只读、scope 注入、无 class_id 入参。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.models.answer_record import AnswerRecord
+from app.models.attempt import Attempt
+from app.models.class_enrollment import ClassEnrollment
+from app.models.paper import Paper
+from app.models.question import Question
+from app.models.student import Student
+from app.services.retrieval.service import SubjectScope, retrieve
+from app.utils.time import iso_utc
+
+TOOL_NAMES = ("study_overview", "wrong_questions", "papers", "scores", "knowledge_search")
+
+
+class _Empty(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ScoresArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paper_id: int | None = Field(default=None, ge=1)
+
+
+class KnowledgeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=5, ge=1, le=8)
+    score_threshold: float = Field(default=0.35, ge=0, le=1)
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    scope: SubjectScope
+    class_id: int
+    request_id: str
+
+
+@dataclass
+class ToolOutcome:
+    status: str
+    data: dict[str, Any]
+    summary: str
+    degraded: bool = False
+    error_code: int | None = None
+
+
+def _student(db: Session, scope: SubjectScope) -> Student | None:
+    return db.get(Student, scope.subject_id)
+
+
+def study_overview(db: Session, ctx: ToolContext) -> ToolOutcome:
+    if ctx.scope.role == "student":
+        student = _student(db, ctx.scope)
+        if student is None:
+            return ToolOutcome("error", {}, "无法读取学习概览", error_code=50001)
+        papers = db.query(func.count(Paper.id)).filter(
+            Paper.class_id == ctx.class_id, Paper.status == "published"
+        ).scalar() or 0
+        attempts = db.query(func.count(Attempt.id)).filter(
+            Attempt.class_id == ctx.class_id, Attempt.student_id == ctx.scope.subject_id
+        ).scalar() or 0
+        data = {
+            "class_id": ctx.class_id,
+            "level": student.level,
+            "xp_total": int(student.xp_total or 0),
+            "published_papers": int(papers),
+            "my_attempts": int(attempts),
+        }
+        return ToolOutcome("ok", data, f"当前等级 {student.level}，XP {student.xp_total}，已发布作业 {papers} 份")
+    active = db.query(func.count(func.distinct(ClassEnrollment.student_id))).filter(
+        ClassEnrollment.class_id == ctx.class_id,
+        ClassEnrollment.status == 1,
+    ).scalar() or 0
+    papers = db.query(func.count(Paper.id)).filter(Paper.class_id == ctx.class_id).scalar() or 0
+    data = {"class_id": ctx.class_id, "active_students": int(active), "papers": int(papers)}
+    return ToolOutcome("ok", data, f"本班活跃学生 {active} 人，试卷 {papers} 份")
+
+
+def wrong_questions(db: Session, ctx: ToolContext) -> ToolOutcome:
+    query = (
+        db.query(Question.id, Question.stem)
+        .join(AnswerRecord, AnswerRecord.question_id == Question.id)
+        .join(Attempt, Attempt.id == AnswerRecord.attempt_id)
+        .filter(Attempt.class_id == ctx.class_id, AnswerRecord.is_correct == 0)
+    )
+    if ctx.scope.role == "student":
+        query = query.filter(Attempt.student_id == ctx.scope.subject_id)
+    rows = query.order_by(AnswerRecord.id.desc()).limit(10).all()
+    data = {
+        "class_id": ctx.class_id,
+        "items": [{"question_id": qid, "stem_excerpt": (stem or "")[:120]} for qid, stem in rows],
+    }
+    return ToolOutcome("ok", data, f"找到 {len(rows)} 条错题摘要")
+
+
+def papers(db: Session, ctx: ToolContext) -> ToolOutcome:
+    query = db.query(Paper).filter(Paper.class_id == ctx.class_id)
+    if ctx.scope.role == "student":
+        query = query.filter(Paper.status == "published")
+    rows = query.order_by(Paper.created_at.desc(), Paper.id.desc()).limit(20).all()
+    data = {
+        "class_id": ctx.class_id,
+        "items": [
+            {
+                "paper_id": row.id,
+                "title": row.title[:120],
+                "status": row.status,
+                "due_at_utc": iso_utc(row.due_at),
+            }
+            for row in rows
+        ],
+    }
+    return ToolOutcome("ok", data, f"共 {len(rows)} 份试卷")
+
+
+def scores(db: Session, ctx: ToolContext, args: ScoresArgs) -> ToolOutcome:
+    query = db.query(Attempt).filter(Attempt.class_id == ctx.class_id)
+    if ctx.scope.role == "student":
+        query = query.filter(Attempt.student_id == ctx.scope.subject_id)
+    if args.paper_id is not None:
+        paper = db.get(Paper, args.paper_id)
+        if paper is None or paper.class_id != ctx.class_id:
+            return ToolOutcome("denied", {}, "无权访问该试卷", error_code=43006)
+        query = query.filter(Attempt.paper_id == args.paper_id)
+    rows = query.filter(Attempt.status.in_(("submitted", "graded"))).all()
+    if ctx.scope.role == "student":
+        data = {
+            "class_id": ctx.class_id,
+            "items": [
+                {
+                    "attempt_id": row.id,
+                    "paper_id": row.paper_id,
+                    "total_score": float(row.total_score or 0),
+                    "full_score": float(row.full_score or 0),
+                }
+                for row in rows
+            ],
+        }
+        summary = f"你共有 {len(rows)} 次已提交作答"
+    else:
+        rate = (
+            sum(float(row.total_score or 0) / float(row.full_score) for row in rows if row.full_score)
+            / len(rows)
+            if rows
+            else 0
+        )
+        data = {"class_id": ctx.class_id, "submitted_count": len(rows), "average_rate": round(rate, 4)}
+        summary = f"本班已提交 {len(rows)} 次，平均得分率 {rate:.2%}"
+    return ToolOutcome("ok", data, summary)
+
+
+def knowledge_search(db: Session, ctx: ToolContext, args: KnowledgeArgs) -> ToolOutcome:
+    result = retrieve(
+        args.query,
+        ctx.scope,
+        top_k=args.top_k,
+        score_threshold=args.score_threshold,
+        db=db,
+    )
+    return ToolOutcome(
+        "ok",
+        {
+            "class_id": ctx.class_id,
+            "mode": result.mode,
+            "degraded": result.degraded,
+            "original_len": result.original_len,
+            "items": result.items,
+        },
+        f"检索到 {len(result.items)} 条片段",
+        degraded=result.degraded,
+    )
+
+
+def parse_arguments(name: str, args: dict[str, Any]) -> tuple[BaseModel, ToolOutcome | None]:
+    if name == "scores":
+        return ScoresArgs.model_validate(args), None
+    if name == "knowledge_search":
+        return KnowledgeArgs.model_validate(args), None
+    return _Empty.model_validate(args), None
+
+
+def execute(db: Session, ctx: ToolContext, name: str, args: dict[str, Any]) -> ToolOutcome:
+    parsed, error = parse_arguments(name, args)
+    if error is not None:
+        return error
+    if name == "study_overview":
+        return study_overview(db, ctx)
+    if name == "wrong_questions":
+        return wrong_questions(db, ctx)
+    if name == "papers":
+        return papers(db, ctx)
+    if name == "scores":
+        return scores(db, ctx, parsed)  # type: ignore[arg-type]
+    if name == "knowledge_search":
+        return knowledge_search(db, ctx, parsed)  # type: ignore[arg-type]
+    return ToolOutcome("denied", {}, "无法执行该操作", error_code=43004)

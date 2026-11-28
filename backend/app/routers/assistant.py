@@ -1,0 +1,223 @@
+"""M1 悬浮助手路由：SSE + 配额。"""
+
+from __future__ import annotations
+
+import json
+import uuid
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.deps import CurrentUser, get_current_user, get_db
+from app.exceptions import AppException, ErrorCode
+from app.schemas.assistant import AssistantStreamRequest, contains_forbidden
+from app.services import assistant_quota, assistant_service
+from app.services.assistant_service import AssistantContext, PlanFailure, ToolPlan
+from app.services.retrieval.service import ScopeError, visible_scope
+from app.utils.response import success
+
+router = APIRouter(prefix="/ai/assistant", tags=["assistant"])
+_settings = get_settings()
+
+
+def _fail(code: int, message: str, status: int) -> JSONResponse:
+    from app.utils.response import fail
+
+    return JSONResponse(status_code=status, content=fail(int(code), message))
+
+
+def _check_shape(value, depth=0, keys=0) -> None:
+    if depth > 8:
+        raise AppException(ErrorCode.MCP_PARAMS_INVALID, "请求结构过深", http_status=422)
+    if isinstance(value, dict):
+        if len(value) > 64:
+            raise AppException(ErrorCode.MCP_PARAMS_INVALID, "对象字段过多", http_status=422)
+        for item in value.values():
+            _check_shape(item, depth + 1)
+    elif isinstance(value, list):
+        if len(value) > 200:
+            raise AppException(ErrorCode.MCP_PARAMS_INVALID, "数组元素过多", http_status=422)
+        for item in value:
+            _check_shape(item, depth + 1)
+
+
+def _sse(event: str, data: dict) -> str:
+    return assistant_service.sse_event(event, data)
+
+
+def _events(ctx: AssistantContext, quota_denied: str | None, db: Session):
+    # 必须是同步生成器：函数体内全部是阻塞调用（planner/tool/LLM/审计均为同步 IO）。
+    # 若写成 async def 且无 await，会独占 uvicorn 唯一事件循环，导致 AI 回复期间全站请求排队。
+    # Starlette 对同步迭代器使用 iterate_in_threadpool，逐次 next() 在 worker 线程执行。
+    yield _sse("meta", assistant_service.meta(ctx))
+    if quota_denied is not None:
+        message = "今日次数已用完" if quota_denied == "daily_exceeded" else "请 10 秒后再试"
+        yield _sse("error", {"code": 42901, "message": message, "retryable": False})
+        return
+    yield _sse("thinking", {"step": 1, "text": "正在读取只读数据"})
+    try:
+        plan = assistant_service.plan_tool(ctx, db)
+    except assistant_service.AssistantUnavailable:
+        yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
+        return
+    except Exception:  # noqa: BLE001
+        yield _sse("error", {"code": 50001, "message": "助手暂时出错，请稍后重试", "retryable": True})
+        return
+
+    outcome = None
+    degraded = False
+    plan_failure = False
+    if isinstance(plan, PlanFailure):
+        plan_failure = True
+        try:
+            assistant_service.audit_tool(
+                ctx,
+                tool_name=plan.tool_name,
+                args=plan.arguments,
+                result={"status": "denied"},
+                status="denied",
+                error_code=plan.error_code,
+                elapsed_ms=0,
+                degraded=False,
+            )
+        except assistant_service.AssistantUnavailable:
+            yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
+            return
+        if plan.error_code in (43005, 43006):
+            call_id = "tc_" + uuid.uuid4().hex[:8]
+            yield _sse("tool_call", {"call_id": call_id, "tool_name": plan.tool_name, "layer": ctx.scope.layer})
+            yield _sse("tool_result", {"call_id": call_id, "status": "denied", "summary": "无法执行该操作", "elapsed_ms": 0})
+        plan = None  # 不执行 handler；继续生成固定说明
+        generate_hint = "无法执行该操作"
+    elif isinstance(plan, ToolPlan):
+        call_id = "tc_" + uuid.uuid4().hex[:8]
+        summary_args = {
+            key: value
+            for key, value in plan.arguments.items()
+            if key not in {"class_id", "student_id", "teacher_id", "paper_id", "role", "subject_id"}
+            and isinstance(value, (str, int, float, bool))
+        }
+        yield _sse(
+            "tool_call",
+            {
+                "call_id": call_id,
+                "tool_name": plan.name,
+                "layer": ctx.scope.layer,
+                **({"arguments_summary": summary_args} if summary_args else {}),
+            },
+        )
+        try:
+            outcome = assistant_service.execute_plan(ctx, db, plan)
+        except assistant_service.AssistantUnavailable:
+            yield _sse("tool_result", {"call_id": call_id, "status": "error", "summary": "数据读取失败", "elapsed_ms": 0})
+            yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
+            return
+        degraded = outcome.degraded
+        yield _sse(
+            "tool_result",
+            {
+                "call_id": call_id,
+                "status": outcome.status,
+                "summary": outcome.summary[:1000],
+                "elapsed_ms": 0,
+            },
+        )
+        generate_hint = ""
+    else:
+        generate_hint = ""
+
+    try:
+        if outcome is not None:
+            text = assistant_service.generate(ctx, outcome)
+        elif plan_failure:
+            text = generate_hint
+        else:
+            text = assistant_service.generate(ctx, None)
+        if not text:
+            text = "暂时无法获取所需数据，请换个问题试试。"
+    except assistant_service.AssistantUnavailable:
+        yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
+        return
+    except Exception:  # noqa: BLE001
+        yield _sse("error", {"code": 50001, "message": "助手暂时出错，请稍后重试", "retryable": True})
+        return
+    for chunk in assistant_service.split_delta(text):
+        yield _sse("delta", {"content": chunk})
+    yield _sse("done", {"finish_reason": "length" if len(text) >= _settings.ai_assistant_max_answer_chars else "stop", "degraded": degraded})
+
+
+@router.post("/stream")
+async def stream(
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    raw = await request.body()
+    if len(raw) > _settings.ai_assistant_max_body_bytes:
+        return _fail(ErrorCode.FILE_TOO_LARGE, "请求体过大", 413)
+    try:
+        body = json.loads(raw)
+    except (TypeError, ValueError):
+        return _fail(ErrorCode.VALIDATION_ERROR, "参数校验失败", 422)
+    if not isinstance(body, dict):
+        return _fail(ErrorCode.VALIDATION_ERROR, "参数校验失败", 422)
+    # history.role 是合法对话角色；禁止键只扫描非 history 的请求字段
+    if contains_forbidden({key: value for key, value in body.items() if key != "history"}):
+        return _fail(ErrorCode.MCP_SUBJECT_PARAM_FORBIDDEN, "无权访问该范围", 403)
+    try:
+        _check_shape(body)
+    except AppException as exc:
+        return _fail(exc.code, exc.message, 422)
+    if current.role == "student" and "class_id" in body:
+        return _fail(ErrorCode.MCP_SUBJECT_PARAM_FORBIDDEN, "无权访问该范围", 403)
+    try:
+        payload = AssistantStreamRequest.model_validate(body)
+    except Exception:
+        return _fail(ErrorCode.VALIDATION_ERROR, "参数校验失败", 422)
+    if current.role == "teacher" and payload.class_id is None:
+        return _fail(ErrorCode.VALIDATION_ERROR, "教师必须提供 class_id", 422)
+    try:
+        scope = visible_scope(
+            db,
+            current,
+            requested_class_id=payload.class_id if current.role == "teacher" else None,
+        )
+    except ScopeError:
+        code = ErrorCode.CLASS_FORBIDDEN if current.role == "teacher" else ErrorCode.MCP_SUBJECT_PARAM_FORBIDDEN
+        return _fail(code, "无权访问该班级" if current.role == "teacher" else "无权访问该范围", 403)
+    except AppException as exc:
+        return _fail(exc.code, exc.message, 403)
+    if not _settings.ai_assistant_enabled:
+        return _fail(ErrorCode.DEPENDENCY_UNAVAILABLE, "助手暂不可用，请稍后重试", 503)
+    class_id = int(scope.class_ids[0])
+    request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
+    ctx = AssistantContext(
+        request_id=request_id,
+        conversation_id=payload.conversation_id,
+        message=payload.message,
+        history=[item.model_dump() for item in payload.history],
+        current=current,
+        scope=scope,
+        class_id=class_id,
+    )
+    quota = assistant_quota.reserve(current)
+    denial = None if quota.allowed else quota.reason
+    return StreamingResponse(
+        _events(ctx, denial, db),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+            "X-Request-Id": request_id,
+        },
+    )
+
+
+@router.get("/quota")
+def quota(
+    current: CurrentUser = Depends(get_current_user),
+):
+    return success(assistant_quota.quota_status(current))

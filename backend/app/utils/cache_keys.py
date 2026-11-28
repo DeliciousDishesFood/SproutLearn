@@ -10,6 +10,8 @@ RATE_UPLOAD = "rate:upload:{teacher_id}"
 RATE_CLASS_CREATE = "rate:class_create:{teacher_id}"
 MCP_RATE = "mcp:rate:{key_id}"
 MCP_DAILY = "mcp:daily:{key_id}"
+ASSISTANT_DAILY = "ai:assistant:daily:{role}:{subject_id}:{date}"
+ASSISTANT_COOLDOWN = "ai:assistant:cooldown:{role}:{subject_id}"
 QQ_BIND_CODE = "qq:bind:code:{code}"
 QQ_BIND_STUDENT = "qq:bind:student:{student_id}"
 QQ_BIND_ATTEMPT = "qq:bind:attempt:{openid}"
@@ -186,3 +188,11 @@ def rate_activate_student_key(student_id: int) -> str:
 
 def rate_enroll_token_teacher_key(teacher_id: int) -> str:
     return RATE_ENROLL_TOKEN_TEACHER.format(teacher_id=teacher_id)
+
+
+def assistant_daily_key(role: str, subject_id: int, date: str) -> str:
+    return ASSISTANT_DAILY.format(role=role, subject_id=subject_id, date=date)
+
+
+def assistant_cooldown_key(role: str, subject_id: int) -> str:
+    return ASSISTANT_COOLDOWN.format(role=role, subject_id=subject_id)

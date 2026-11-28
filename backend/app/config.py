@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     mcp_key_ttl_days: int = 30
     mcp_key_max_ttl_days: int = 90
     mcp_audit_retention_days: int = 180
+
+    # M1 assistant
+    ai_assistant_enabled: bool = True
+    ai_assistant_student_daily: int = 10
+    ai_assistant_student_cooldown_seconds: int = 10
+    ai_assistant_teacher_daily: int = 60
+    ai_assistant_max_body_bytes: int = 32768
+    ai_assistant_max_answer_chars: int = 8000
+    ai_assistant_max_tool_result_chars: int = 6000
     embedding_max_retries: int = 2
     embedding_timeout_seconds: float = 10.0
     embedding_query_timeout_seconds: float = 3.0
