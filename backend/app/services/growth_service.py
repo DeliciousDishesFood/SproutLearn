@@ -200,6 +200,7 @@ def apply_login(db: Session, student_id: int) -> int:
             ClassEnrollment.status == 1,
         )
         .order_by(ClassEnrollment.id.asc())
+        .limit(1)
         .scalar()
     )
     if (
