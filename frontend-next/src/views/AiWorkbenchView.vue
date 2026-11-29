@@ -212,6 +212,11 @@ function grantOf(classId: number): GrantLevel {
   return form.grants[classId] ?? 'none'
 }
 
+const grantOptions = [
+  { value: 'read', label: '只读' },
+  { value: 'draft', label: '只读 + 起草稿' },
+]
+
 function setGrant(classId: number, checked: boolean): void {
   form.grants[classId] = checked ? 'read' : 'none'
   if (createError.value) createError.value = ''
@@ -614,16 +619,14 @@ onMounted(async () => {
                 <span class="grant__name">{{ item.course_name || item.class_name }}</span>
                 <span class="grant__class">{{ item.class_name }}</span>
               </label>
-              <select
+              <AppSelect
                 v-if="grantOf(item.id) !== 'none'"
                 class="grant__select"
-                :value="grantOf(item.id)"
+                :model-value="grantOf(item.id)"
+                :options="grantOptions"
                 :aria-label="`${item.class_name} 的权限`"
-                @change="setLevel(item.id, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="read">只读</option>
-                <option value="draft">只读 + 起草稿</option>
-              </select>
+                @update:model-value="setLevel(item.id, $event)"
+              />
             </li>
           </ul>
         </div>
@@ -1178,14 +1181,34 @@ onMounted(async () => {
 }
 
 .grant__select {
-  height: 30px;
+  width: 142px;
   flex: none;
-  border: 1px solid var(--color-line);
+}
+
+.grant__select :deep(.ui-select__control) {
+  min-height: 30px;
   border-radius: 8px;
-  padding: 0 7px;
   background: #fff;
+}
+
+.grant__select :deep(.ui-select__button) {
+  height: 28px;
+  padding: 0 26px 0 8px;
   font-size: 11px;
   color: var(--color-ink-2);
+}
+
+.grant__select :deep(.ui-select__chevron) {
+  right: 8px;
+}
+
+.grant__select :deep(.ui-select__list) {
+  min-width: 142px;
+}
+
+.grant__select :deep(.ui-select__option) {
+  padding: 7px 8px;
+  font-size: 11px;
 }
 
 .plain {
