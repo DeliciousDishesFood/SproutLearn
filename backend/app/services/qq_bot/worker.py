@@ -31,7 +31,8 @@ def _handle_event(event: dict[str, Any]) -> dict[str, Any] | None:
     try:
         return handler.handle_event(db, event)
     except Exception as exc:  # noqa: BLE001 - 单条消息失败不能终止 worker
-        logger.warning("qq handler error: {}", type(exc).__name__)
+        # 保留堆栈：只打类型名会让定位退化为猜谜（2026-11-30 事故教训）
+        logger.opt(exception=exc).warning("qq handler error: {}", type(exc).__name__)
         return None
     finally:
         db.close()
