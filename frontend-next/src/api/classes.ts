@@ -8,6 +8,7 @@ import type {
   EnrollPayload,
   EnrollResult,
   EnrollTokenResult,
+  InviteCodeResult,
   MyClassItem,
   Paged,
   PaperListItem,
@@ -43,10 +44,10 @@ export const classesApi = {
     unwrap<unknown>(http.post(`/classes/${classId}/students/${studentId}/password-reset`)),
 
   inviteCode: (classId: number) =>
-    unwrap<Record<string, unknown>>(http.get(`/classes/${classId}/invite-code`)),
+    unwrap<InviteCodeResult>(http.get(`/classes/${classId}/invite-code`)),
 
   resetInviteCode: (classId: number) =>
-    unwrap<Record<string, unknown>>(http.post(`/classes/${classId}/invite-code/reset`)),
+    unwrap<InviteCodeResult>(http.post(`/classes/${classId}/invite-code/reset`)),
 
   enrollToken: (classId: number) =>
     unwrap<EnrollTokenResult>(http.get(`/classes/${classId}/enroll-token`)),

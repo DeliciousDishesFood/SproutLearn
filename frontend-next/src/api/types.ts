@@ -153,7 +153,9 @@ export interface ClassDetail {
   course_name: string
   teacher_name?: string
   student_count?: number
+  doc_count?: number
   paper_count?: number
+  invite_code?: string | null
   status: number
   created_at?: string
 }
@@ -202,9 +204,12 @@ export interface QrEnrollPayload {
   confirm?: boolean
 }
 
+/** 实测字段是 invite_code（不是 code）。 */
 export interface InviteCodeResult {
-  code: string
+  invite_code: string
+  status?: number
   expires_at?: string | null
+  created_at?: string | null
 }
 
 export interface EnrollTokenResult {
