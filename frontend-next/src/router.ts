@@ -274,7 +274,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/settings',
     name: 'teacher-settings',
-    component: placeholder,
+    component: () => import('@/views/TeacherSettingsView.vue'),
     meta: teacher('账号设置'),
   },
 
