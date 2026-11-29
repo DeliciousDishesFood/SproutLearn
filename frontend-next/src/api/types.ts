@@ -317,7 +317,7 @@ export interface KnowledgeDoc {
   file_size: number
   status: number
   chunk_count: number
-  page_count: number
+  page_count: number | null
   error_message: string | null
   created_at: string
 }
@@ -343,7 +343,7 @@ export interface KnowledgeUploadSuccess {
   doc_id: number
   status: number
   chunk_count: number
-  page_count: number
+  page_count: number | null
 }
 
 export interface KnowledgeUploadFailure {

@@ -175,13 +175,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/classes/:classId/knowledge',
     name: 'teacher-knowledge',
-    component: placeholder,
+    component: () => import('@/views/TeacherKnowledgeView.vue'),
     meta: teacher('知识库'),
   },
   {
     path: '/teacher/classes/:classId/knowledge/:docId',
     name: 'teacher-knowledge-doc',
-    component: placeholder,
+    component: () => import('@/views/TeacherKnowledgeDocView.vue'),
     meta: teacher('文档详情'),
   },
   {
