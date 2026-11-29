@@ -256,7 +256,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/ai-drafts',
     name: 'teacher-ai-drafts',
-    component: placeholder,
+    component: () => import('@/views/AiDraftsView.vue'),
     meta: teacher('AI 待办'),
   },
   {
