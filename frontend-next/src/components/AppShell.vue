@@ -2,15 +2,34 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
+import AppModal from '@/components/ui/AppModal.vue'
 import { session } from '@/lib/session'
+import { uiStore, type ClassOption } from '@/stores/ui'
 
 const route = useRoute()
 const router = useRouter()
 
 const user = computed(() => session.user.value)
+const isTeacher = computed(() => session.role.value === 'teacher')
 const initial = computed(() => user.value?.name?.slice(0, 1) ?? '芽')
-const className = computed(() => user.value?.class_name ?? '我的课程')
 const studentNo = computed(() => user.value?.student_no ?? '—')
+const classCount = computed(() => uiStore.state.classes.length)
+
+const currentClassName = computed(() => {
+  const current = uiStore.currentClass.value
+  if (current) return current.courseName || current.name
+  if (isTeacher.value) return '暂无班级'
+  return user.value?.class_name ?? '未加入班级'
+})
+
+const contextLabel = computed(() => (isTeacher.value ? '当前班级' : '当前学习空间'))
+const homePath = computed(() => (isTeacher.value ? '/teacher' : '/student'))
+const roleLine = computed(() => {
+  if (isTeacher.value) return `教师 · ${classCount.value} 个班级`
+  return `学生 · ${studentNo.value}`
+})
+const identityShort = computed(() => (isTeacher.value ? `${classCount.value} 班` : studentNo.value))
+const navLabel = computed(() => (isTeacher.value ? '教学' : '学习'))
 
 interface NavItem {
   label: string
@@ -18,37 +37,54 @@ interface NavItem {
   to: string
   match: string
   hash?: string
+  kind?: 'assistant'
 }
 
-const nav: NavItem[] = [
-  { label: '工作台', icon: 'sun', to: '/workbench', match: '/workbench', hash: '' },
-  {
-    label: '今日待办',
-    icon: 'calendar',
-    to: '/workbench#today',
-    match: '/workbench',
-    hash: '#today',
-  },
-  {
-    label: '学习节奏',
-    icon: 'chart',
-    to: '/workbench#momentum',
-    match: '/workbench',
-    hash: '#momentum',
-  },
-  { label: '课程', icon: 'book', to: '/course/96', match: '/course' },
-  { label: 'AI 助手', icon: 'message', to: '/workbench?assistant=1', match: 'assistant' },
-]
+const nav = computed<NavItem[]>(() =>
+  isTeacher.value
+    ? [
+        { label: '工作台', icon: 'sun', to: '/teacher', match: '/teacher' },
+        { label: '我的班级', icon: 'book', to: '/teacher/classes', match: '/teacher/classes' },
+        { label: '通知', icon: 'mail', to: '/teacher/notifications', match: '/teacher/notifications' },
+        { label: 'AI 工作台', icon: 'sparkle', to: '/teacher/ai-workbench', match: '/teacher/ai-workbench' },
+        { label: '账号设置', icon: 'user', to: '/teacher/settings', match: '/teacher/settings' },
+      ]
+    : [
+        { label: '工作台', icon: 'sun', to: '/student', match: '/student', hash: '' },
+        {
+          label: '今日待办',
+          icon: 'calendar',
+          to: '/student#today',
+          match: '/student',
+          hash: '#today',
+        },
+        {
+          label: '学习节奏',
+          icon: 'chart',
+          to: '/student#momentum',
+          match: '/student',
+          hash: '#momentum',
+        },
+        { label: '课程', icon: 'book', to: '/student/courses', match: '/student/courses' },
+        { label: 'AI 助手', icon: 'message', to: '/student?assistant=1', match: 'assistant', kind: 'assistant' },
+      ],
+)
 
 function isActive(item: NavItem): boolean {
-  if (item.match === 'assistant') return route.query.assistant === '1'
+  if (item.kind === 'assistant') return route.query.assistant === '1'
   if (route.query.assistant === '1') return false
-  if (item.match === '/course') return route.path.startsWith('/course')
-  if (!route.path.startsWith('/workbench')) return false
-  return (item.hash ?? '') === (route.hash || '')
+  if (item.match === '/student') {
+    if (route.path !== '/student') return false
+    return (item.hash ?? '') === (route.hash || '')
+  }
+  if (item.match === '/student/courses') {
+    return route.path.startsWith('/student/courses') || route.path.startsWith('/course/')
+  }
+  if (item.match === '/teacher') return route.path === '/teacher'
+  return route.path === item.match || route.path.startsWith(`${item.match}/`)
 }
 
-const currentNav = computed(() => nav.find((item) => isActive(item)) ?? nav[0])
+const currentNav = computed(() => nav.value.find((item) => isActive(item)) ?? nav.value[0])
 
 function currentOf(item: NavItem): 'page' | 'location' | undefined {
   if (!isActive(item)) return undefined
@@ -56,19 +92,58 @@ function currentOf(item: NavItem): 'page' | 'location' | undefined {
 }
 
 const menuOpen = ref(false)
+const pickerOpen = ref(false)
+const switchingId = ref<number | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
 let lastFocused: HTMLElement | null = null
 
 function logout(): void {
   menuOpen.value = false
+  pickerOpen.value = false
   session.logout()
   void router.replace('/login')
 }
 
 function openAssistant(): void {
   menuOpen.value = false
-  void router.push({ path: '/workbench', query: { assistant: '1' } })
+  if (isTeacher.value) {
+    void router.push('/teacher/ai-workbench')
+    return
+  }
+  void router.push({ path: '/student', query: { assistant: '1' } })
 }
+
+function openClassPicker(): void {
+  menuOpen.value = false
+  pickerOpen.value = true
+  void uiStore.loadClasses()
+}
+
+async function chooseClass(item: ClassOption): Promise<void> {
+  if (switchingId.value !== null) return
+  if (isTeacher.value) {
+    uiStore.setTeacherClass(item.id)
+    pickerOpen.value = false
+    if (route.path !== `/teacher/classes/${item.id}`) {
+      void router.push(`/teacher/classes/${item.id}`)
+    }
+    return
+  }
+
+  switchingId.value = item.id
+  const result = await uiStore.activateStudentClass(item.id)
+  switchingId.value = null
+  if (result) pickerOpen.value = false
+}
+
+function classMeta(item: ClassOption): string {
+  if (isTeacher.value) return item.courseName || `${item.studentCount ?? 0} 名学生`
+  return item.courseName || '课程'
+}
+
+onMounted(() => {
+  if (session.isLoggedIn.value) void uiStore.loadClasses()
+})
 
 watch(menuOpen, async (open) => {
   document.documentElement.classList.toggle('menu-open', open)
@@ -80,6 +155,10 @@ watch(menuOpen, async (open) => {
     lastFocused?.focus?.()
     lastFocused = null
   }
+})
+
+watch(pickerOpen, (open) => {
+  if (open) menuOpen.value = false
 })
 
 function onKeydown(event: KeyboardEvent): void {
@@ -108,7 +187,7 @@ onBeforeUnmount(() => {
   <div class="shell">
     <!-- 大屏：宽侧栏，左右都留出距离 -->
     <aside class="rail" aria-label="主导航">
-      <RouterLink to="/workbench" class="rail__brand" aria-label="青芽首页">
+      <RouterLink :to="homePath" class="rail__brand" aria-label="青芽首页">
         <span class="rail__orb">
           <Icon name="leaf" :size="19" :stroke="2" />
         </span>
@@ -118,17 +197,23 @@ onBeforeUnmount(() => {
         </span>
       </RouterLink>
 
-      <RouterLink to="/course/96" class="rail__context">
+      <button
+        class="rail__context rail__context--button"
+        type="button"
+        aria-haspopup="dialog"
+        :aria-expanded="pickerOpen"
+        @click="openClassPicker"
+      >
         <span class="rail__context-icon"><Icon name="book" :size="16" /></span>
         <span class="rail__context-main">
-          <small>当前学习空间</small>
-          <b>{{ className }}</b>
+          <small>{{ contextLabel }}</small>
+          <b>{{ currentClassName }}</b>
         </span>
         <Icon name="chevronRight" :size="13" class="rail__context-chev" />
-      </RouterLink>
+      </button>
 
       <nav class="rail__nav" aria-label="页面导航">
-        <p class="rail__nav-label">学习</p>
+        <p class="rail__nav-label">{{ navLabel }}</p>
         <RouterLink
           v-for="item in nav"
           :key="item.label"
@@ -148,8 +233,8 @@ onBeforeUnmount(() => {
       <button class="rail__ask" type="button" @click="openAssistant">
         <span class="rail__ask-orb"><Icon name="sparkle" :size="15" /></span>
         <span class="rail__ask-text">
-          <b>问小芽</b>
-          <small>今天的顺序怎么排？</small>
+          <b>{{ isTeacher ? 'AI 工作台' : '问小芽' }}</b>
+          <small>{{ isTeacher ? '草稿、批改与出题建议' : '今天的顺序怎么排？' }}</small>
         </span>
         <Icon name="arrowUpRight" :size="13" class="rail__ask-arrow" />
       </button>
@@ -157,8 +242,8 @@ onBeforeUnmount(() => {
       <div class="rail__user">
         <span class="rail__avatar">{{ initial }}</span>
         <span class="rail__user-main">
-          <b>{{ user?.name ?? '同学' }}</b>
-          <small>学生 · {{ studentNo }}</small>
+          <b>{{ user?.name ?? (isTeacher ? '老师' : '同学') }}</b>
+          <small>{{ roleLine }}</small>
         </span>
         <button class="rail__logout" type="button" aria-label="退出登录" title="退出登录" @click="logout">
           <Icon name="logout" :size="17" />
@@ -168,7 +253,7 @@ onBeforeUnmount(() => {
 
     <div class="main">
       <div class="mobile-bar">
-        <RouterLink to="/workbench" class="flex items-center gap-2">
+        <RouterLink :to="homePath" class="flex items-center gap-2">
           <span class="mobile-brand">
             <Icon name="leaf" :size="15" :stroke="2" />
           </span>
@@ -176,7 +261,7 @@ onBeforeUnmount(() => {
         </RouterLink>
         <div class="flex items-center gap-2">
           <span class="text-[10px] font-semibold tracking-[0.14em] text-ink-3">
-            {{ studentNo }}
+            {{ identityShort }}
           </span>
           <button
             class="mobile-avatar"
@@ -246,14 +331,14 @@ onBeforeUnmount(() => {
               </button>
             </header>
 
-            <RouterLink to="/course/96" class="menu-context" @click="menuOpen = false">
+            <button class="menu-context menu-context--button" type="button" @click="openClassPicker">
               <span class="menu-context__icon"><Icon name="book" :size="16" /></span>
               <span class="menu-context__main">
-                <small>当前学习空间</small>
-                <b>{{ className }}</b>
+                <small>{{ contextLabel }}</small>
+                <b>{{ currentClassName }}</b>
               </span>
               <Icon name="chevronRight" :size="14" />
-            </RouterLink>
+            </button>
 
             <nav class="menu-nav" aria-label="移动端主导航">
               <RouterLink
@@ -274,7 +359,7 @@ onBeforeUnmount(() => {
             </nav>
 
             <footer class="menu-sheet__foot">
-              <p class="menu-sheet__note"><span class="dot" />青芽 · 设计 Demo</p>
+              <p class="menu-sheet__note"><span class="dot" />青芽 · frontend-next</p>
               <button class="menu-logout" type="button" @click="logout">
                 <Icon name="logout" :size="16" />
                 退出登录
@@ -284,6 +369,46 @@ onBeforeUnmount(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <AppModal
+      v-model="pickerOpen"
+      :title="isTeacher ? '选择班级' : '切换班级'"
+      :description="
+        isTeacher
+          ? '选择后进入该班级的班级空间。'
+          : '切换后，工作台与作业会按新班级重新加载。'
+      "
+      size="sm"
+    >
+      <p v-if="uiStore.state.loading && !uiStore.state.classes.length" class="picker-state">
+        正在加载班级…
+      </p>
+      <p v-else-if="!uiStore.state.classes.length" class="picker-state">
+        {{ isTeacher ? '还没有班级，先去创建一个吧。' : '还没有加入班级，请使用邀请码加入。' }}
+      </p>
+      <ul v-else class="class-picker">
+        <li v-for="item in uiStore.state.classes" :key="item.id">
+          <button
+            class="class-picker__item"
+            type="button"
+            :class="{ 'is-active': item.active }"
+            :disabled="switchingId !== null"
+            @click="chooseClass(item)"
+          >
+            <span class="class-picker__mark">
+              <Icon :name="item.active ? 'check' : 'book'" :size="15" :stroke="2" />
+            </span>
+            <span class="class-picker__main">
+              <b>{{ item.name }}</b>
+              <small>{{ classMeta(item) }}</small>
+            </span>
+            <span v-if="switchingId === item.id" class="class-picker__tag">切换中</span>
+            <span v-else-if="item.active" class="class-picker__tag is-current">当前</span>
+          </button>
+        </li>
+      </ul>
+      <p v-if="uiStore.state.error" class="picker-error">{{ uiStore.state.error }}</p>
+    </AppModal>
   </div>
 </template>
 
@@ -640,5 +765,129 @@ onBeforeUnmount(() => {
 
 .page-leave-to {
   opacity: 0;
+}
+
+/* ---------- 切班：复用原卡片视觉，只补按钮语义 ---------- */
+.rail__context--button,
+.menu-context--button {
+  width: auto;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail__context--button {
+  align-self: stretch;
+}
+
+.menu-context--button {
+  width: 100%;
+  color: inherit;
+}
+
+.picker-state {
+  margin: 0;
+  padding: 14px 2px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--color-ink-2);
+}
+
+.picker-error {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  color: var(--color-danger);
+}
+
+.class-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.class-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: rgba(19, 26, 21, 0.028);
+  text-align: left;
+  color: var(--color-ink);
+  transition:
+    background var(--dur),
+    border-color var(--dur);
+}
+
+.class-picker__item:hover:not(:disabled) {
+  border-color: var(--color-line);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.class-picker__item.is-active {
+  border-color: var(--color-lime-line);
+  background: var(--color-lime-wash);
+}
+
+.class-picker__item:disabled {
+  cursor: progress;
+  opacity: 0.72;
+}
+
+.class-picker__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--color-lime-deep);
+  box-shadow: inset 0 0 0 1px rgba(19, 26, 21, 0.06);
+}
+
+.class-picker__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.class-picker__main b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.class-picker__main small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--color-ink-3);
+}
+
+.class-picker__tag {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  background: rgba(19, 26, 21, 0.06);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+}
+
+.class-picker__tag.is-current {
+  background: var(--color-lime);
+  color: #1b2708;
 }
 </style>

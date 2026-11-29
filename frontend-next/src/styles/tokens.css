@@ -1,0 +1,70 @@
+/* 设计 token：颜色 / 字号 / 间距 / 圆角 / 阴影。
+   页面与组件只消费变量，不写第二套视觉。 */
+
+@theme {
+  --color-paper: #eef4fa;
+  --color-paper-2: #fbfcfe;
+  --color-mist: #e3ecf3;
+  --color-ink: #131a15;
+  --color-ink-2: #566159;
+  --color-ink-3: #5f6d63;
+  --color-line: #dbe6ee;
+  --color-line-soft: #e7eff5;
+  --color-lime: #9ae600;
+  --color-lime-hi: #b4f51a;
+  --color-lime-deep: #557d00;
+  --color-lime-wash: #f2f8e6;
+  --color-lime-line: #d9ecb2;
+  --color-graphite: #0e1612;
+  --color-graphite-2: #17211c;
+  --color-danger: #b42318;
+  --color-success: #1f7a3a;
+  --color-success-wash: #eef8f0;
+  --color-success-line: #cfe9d6;
+  --color-warn: #8a5200;
+  --color-warn-wash: #fff7e8;
+  --color-warn-line: #f0dcb6;
+  --color-info: #1f5fbf;
+  --color-info-wash: #edf4ff;
+  --color-info-line: #cfdef7;
+  --font-sans:
+    'Inter', 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, 'Songti SC', serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+:root {
+  color-scheme: light;
+  --dur: 220ms;
+  --dur-slow: 700ms;
+
+  /* 8 级字号：新增页面只用这些变量，不再写任意 px。 */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+
+  /* 4 的倍数：4 / 8 / 12 / 16 / 24 / 32 / 48。 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius-sm: 9px;
+  --radius-md: 14px;
+  --radius-lg: 30px;
+  --radius-full: 999px;
+
+  /* 单层、低透明度；不叠加“悬浮大阴影”。 */
+  --shadow-card: 0 12px 24px -20px rgba(13, 23, 18, 0.12);
+  --shadow-pop: 0 16px 24px -20px rgba(13, 23, 18, 0.12);
+}

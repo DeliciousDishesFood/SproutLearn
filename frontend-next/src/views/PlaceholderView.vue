@@ -31,11 +31,13 @@ const paperId = computed(() => {
 
 const home = computed(() => (session.isLoggedIn.value ? session.roleHome() : '/login'))
 const homeLabel = computed(() => (session.isLoggedIn.value ? (role.value === 'teacher' ? '教师首页' : '学生首页') : '登录页'))
+/** 业务壳内只保留内容卡，避免与 AppShell 出现两套品牌头。 */
+const embedded = computed(() => route.meta.bare !== true)
 </script>
 
 <template>
-  <main class="ph">
-    <header class="ph__top">
+  <main class="ph" :class="{ 'ph--embedded': embedded }">
+    <header v-if="!embedded" class="ph__top">
       <RouterLink to="/" class="ph__brand" aria-label="青芽首页">
         <span class="ph__mark"><Icon name="leaf" :size="17" :stroke="2" /></span>
         <span class="ph__wordmark">青芽<em>SproutLearn</em></span>
@@ -92,7 +94,7 @@ const homeLabel = computed(() => (session.isLoggedIn.value ? (role.value === 'te
       </div>
     </section>
 
-    <footer class="ph__foot">
+    <footer v-if="!embedded" class="ph__foot">
       <span>青芽 · frontend-next</span>
       <span>5274 · 独立前端，不接主站路由</span>
     </footer>
@@ -109,6 +111,17 @@ const homeLabel = computed(() => (session.isLoggedIn.value ? (role.value === 'te
     radial-gradient(80% 60% at 100% 0%, rgba(154, 230, 0, 0.12), transparent 60%),
     radial-gradient(70% 60% at 0% 100%, rgba(70, 160, 140, 0.09), transparent 60%),
     var(--color-paper);
+}
+
+/* 已套 AppShell 时不再重复整屏背景、品牌头与页脚。 */
+.ph--embedded {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.ph--embedded .ph__card {
+  margin: 24px auto;
 }
 
 .ph__top {
@@ -359,6 +372,14 @@ const homeLabel = computed(() => (session.isLoggedIn.value ? (role.value === 'te
 @media (max-width: 560px) {
   .ph {
     padding: 16px 14px 18px;
+  }
+
+  .ph--embedded {
+    padding: 0;
+  }
+
+  .ph--embedded .ph__card {
+    margin: 16px auto;
   }
 
   .ph__stage {

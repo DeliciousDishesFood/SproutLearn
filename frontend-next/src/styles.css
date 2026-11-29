@@ -1,35 +1,6 @@
 @import 'tailwindcss';
 
-@theme {
-  --color-paper: #eef4fa;
-  --color-paper-2: #fbfcfe;
-  --color-mist: #e3ecf3;
-  --color-ink: #131a15;
-  --color-ink-2: #566159;
-  --color-ink-3: #5f6d63;
-  --color-line: #dbe6ee;
-  --color-line-soft: #e7eff5;
-  --color-lime: #9ae600;
-  --color-lime-hi: #b4f51a;
-  --color-lime-deep: #557d00;
-  --color-lime-wash: #f2f8e6;
-  --color-lime-line: #d9ecb2;
-  --color-graphite: #0e1612;
-  --color-graphite-2: #17211c;
-  --color-danger: #b42318;
-  --font-sans:
-    'Inter', 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC',
-    'Microsoft YaHei', system-ui, sans-serif;
-  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, 'Songti SC', serif;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-:root {
-  color-scheme: light;
-  --dur: 220ms;
-  --dur-slow: 700ms;
-}
+@import './styles/tokens.css';
 
 * {
   box-sizing: border-box;

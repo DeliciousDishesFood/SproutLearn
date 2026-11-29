@@ -1,0 +1,150 @@
+PASS  [notifications] shape = notifications  "notifications"
+PASS  [notifications] list === items  {"listCount":12,"itemsCount":12,"total":12,"page":1,"pageSize":20,"unreadCount":12,"normalizedItems":12}
+PASS  [workbench] pending === pending_papers  {"pending":{"primary":3,"alias":3},"expired":{"primary":0,"alias":0},"recent":{"primary":3,"alias":3}}
+PASS  [workbench] expired === expired_papers  {"pending":{"primary":3,"alias":3},"expired":{"primary":0,"alias":0},"recent":{"primary":3,"alias":3}}
+PASS  [workbench] recent === recent_scores  {"pending":{"primary":3,"alias":3},"expired":{"primary":0,"alias":0},"recent":{"primary":3,"alias":3}}
+PASS  [workbench] 主键缺失时回退别名  {"viaAlias":3,"alias":3}
+PASS  [me/classes] shape = list-only  {"shape":"list-only","listCount":2,"keys":["list"]}
+PASS  [me/classes] items = list  {"parsedItems":2,"listCount":2}
+PASS  [classes/banks] shape = bare-array  {"shape":"bare-array","isArray":true,"count":0}
+PASS  [classes/banks] items = raw  {"parsedItems":0,"rawCount":0}
+
+10/10 PASS
+{
+  "api": "http://127.0.0.1:8000/api/v1",
+  "checkedAt": "2026-11-29T13:04:44.374Z",
+  "accounts": {
+    "student": "demo.stu1001@example.com (id=122)",
+    "teacher": "dev.teacher@example.com (id=86)",
+    "classId": 104
+  },
+  "pass": true,
+  "results": [
+    {
+      "section": "notifications",
+      "name": "shape = notifications",
+      "ok": true,
+      "detail": "notifications"
+    },
+    {
+      "section": "notifications",
+      "name": "list === items",
+      "ok": true,
+      "detail": {
+        "listCount": 12,
+        "itemsCount": 12,
+        "total": 12,
+        "page": 1,
+        "pageSize": 20,
+        "unreadCount": 12,
+        "normalizedItems": 12
+      }
+    },
+    {
+      "section": "workbench",
+      "name": "pending === pending_papers",
+      "ok": true,
+      "detail": {
+        "pending": {
+          "primary": 3,
+          "alias": 3
+        },
+        "expired": {
+          "primary": 0,
+          "alias": 0
+        },
+        "recent": {
+          "primary": 3,
+          "alias": 3
+        }
+      }
+    },
+    {
+      "section": "workbench",
+      "name": "expired === expired_papers",
+      "ok": true,
+      "detail": {
+        "pending": {
+          "primary": 3,
+          "alias": 3
+        },
+        "expired": {
+          "primary": 0,
+          "alias": 0
+        },
+        "recent": {
+          "primary": 3,
+          "alias": 3
+        }
+      }
+    },
+    {
+      "section": "workbench",
+      "name": "recent === recent_scores",
+      "ok": true,
+      "detail": {
+        "pending": {
+          "primary": 3,
+          "alias": 3
+        },
+        "expired": {
+          "primary": 0,
+          "alias": 0
+        },
+        "recent": {
+          "primary": 3,
+          "alias": 3
+        }
+      }
+    },
+    {
+      "section": "workbench",
+      "name": "主键缺失时回退别名",
+      "ok": true,
+      "detail": {
+        "viaAlias": 3,
+        "alias": 3
+      }
+    },
+    {
+      "section": "me/classes",
+      "name": "shape = list-only",
+      "ok": true,
+      "detail": {
+        "shape": "list-only",
+        "listCount": 2,
+        "keys": [
+          "list"
+        ]
+      }
+    },
+    {
+      "section": "me/classes",
+      "name": "items = list",
+      "ok": true,
+      "detail": {
+        "parsedItems": 2,
+        "listCount": 2
+      }
+    },
+    {
+      "section": "classes/banks",
+      "name": "shape = bare-array",
+      "ok": true,
+      "detail": {
+        "shape": "bare-array",
+        "isArray": true,
+        "count": 0
+      }
+    },
+    {
+      "section": "classes/banks",
+      "name": "items = raw",
+      "ok": true,
+      "detail": {
+        "parsedItems": 0,
+        "rawCount": 0
+      }
+    }
+  ]
+}

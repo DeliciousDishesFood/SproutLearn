@@ -1,5 +1,6 @@
 import { computed, reactive } from 'vue'
 import { authApi } from '@/api/auth'
+import { classesApi } from '@/api/classes'
 import {
   clearSession,
   DEMO_KEY,
@@ -122,6 +123,18 @@ export const session = {
 
   setUser(user: AuthUser): void {
     storeUser(user)
+  },
+
+  /**
+   * 全站唯一允许调用 activate 的地方（裁决 Q2）。调用方负责给出可见提示。
+   * 顺序固定：activate → 更新 user → 调用方再拉数据。
+   */
+  async ensureActiveClass(classId: number): Promise<AuthUser> {
+    if (!state.user) throw new Error('未登录，无法切换班级')
+    if (state.user.class_id === classId) return state.user
+    const result = await classesApi.activate(classId)
+    storeUser(result.user)
+    return result.user
   },
 
   /** 本地立即清空；远端注销用原 token 静默补发，不阻塞跳转。 */

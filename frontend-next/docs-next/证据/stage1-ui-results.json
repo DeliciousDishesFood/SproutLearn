@@ -1,0 +1,182 @@
+{
+  "checkedAt": "2026-11-29T13:21:59.870Z",
+  "base": "http://127.0.0.1:5274",
+  "pass": true,
+  "results": [
+    {
+      "name": "kitchen-sink 标题",
+      "ok": true,
+      "detail": "一套克制、可复用的青芽界面语言。"
+    },
+    {
+      "name": "kitchen-sink 无壳",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "kitchen-sink 分区 ≥ 7",
+      "ok": true,
+      "detail": "sections=7"
+    },
+    {
+      "name": "token 色板 9 项",
+      "ok": true,
+      "detail": "colors=9"
+    },
+    {
+      "name": "字号 8 级",
+      "ok": true,
+      "detail": "types=8"
+    },
+    {
+      "name": "按钮示例 ≥ 12",
+      "ok": true,
+      "detail": "buttons=17"
+    },
+    {
+      "name": "弹窗打开",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "弹窗标题",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Esc 关闭弹窗",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Toast 成功态",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "桌面无横向滚动",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "kitchen-sink 无页面异常",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "手机 390 无横向滚动",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "手机字号样本仍可读",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "手机无页面异常",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "学生落在 /student",
+      "ok": true,
+      "detail": "/student"
+    },
+    {
+      "name": "学生导航 5 项",
+      "ok": true,
+      "detail": "工作台|今日待办|学习节奏|课程|AI 助手"
+    },
+    {
+      "name": "学生导航全部指向 /student",
+      "ok": true,
+      "detail": "/student,/student#today,/student#momentum,/student/courses,/student?assistant=1"
+    },
+    {
+      "name": "不再出现旧 /workbench",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "学生切班弹窗",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "弹窗标题为切换班级",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "学生班级列表 ≥ 1",
+      "ok": true,
+      "detail": "classes=1"
+    },
+    {
+      "name": "当前班标签",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "学生壳无页面异常",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "手机抽屉导航 5 项",
+      "ok": true,
+      "detail": "工作台|今日待办|学习节奏|课程|AI 助手"
+    },
+    {
+      "name": "手机抽屉有切班入口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "手机无页面异常",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "教师落在 /teacher",
+      "ok": true,
+      "detail": "/teacher"
+    },
+    {
+      "name": "教师导航 5 项",
+      "ok": true,
+      "detail": "工作台|我的班级|通知|AI 工作台|账号设置"
+    },
+    {
+      "name": "教师导航全部指向 /teacher",
+      "ok": true,
+      "detail": "/teacher,/teacher/classes,/teacher/notifications,/teacher/ai-workbench,/teacher/settings"
+    },
+    {
+      "name": "教师选择班级弹窗",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "教师能看到沙盒班",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "选择班级后进入班级页",
+      "ok": true,
+      "detail": "http://127.0.0.1:5274/teacher/classes/104"
+    },
+    {
+      "name": "弹窗已关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "教师壳无页面异常",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

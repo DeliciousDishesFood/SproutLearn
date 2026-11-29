@@ -10,9 +10,9 @@ function student(title: string, extra: Record<string, unknown> = {}): RouteRecor
   return { title, role: 'student', requiresClass: true, ...extra }
 }
 
-/** 教师页：阶段 0 还没有教师壳，先整屏占位，避免套成学生导航。 */
+/** 教师页：阶段 1 起复用同一个 AppShell，导航由角色驱动。 */
 function teacher(title: string): RouteRecordRaw['meta'] {
-  return { title, role: 'teacher', bare: true }
+  return { title, role: 'teacher' }
 }
 
 const routes: RouteRecordRaw[] = [
@@ -58,6 +58,12 @@ const routes: RouteRecordRaw[] = [
     name: 'bind-email',
     component: placeholder,
     meta: { title: '绑定邮箱', bare: true },
+  },
+  {
+    path: '/kitchen-sink',
+    name: 'kitchen-sink',
+    component: () => import('@/views/KitchenSinkView.vue'),
+    meta: { title: '设计系统', public: true, bare: true },
   },
 
   /* ---------- 学生 ---------- */

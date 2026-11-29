@@ -85,7 +85,7 @@ function teacherContext(): boolean {
  * 全局闸门：40101/40102 清 token 去登录；40306 去绑邮箱；40305/40916 去空态。
  * 业务调用方仍会收到 ApiError，可自行决定是否额外提示。
  */
-function handleBusinessCode(code: number): void {
+export function handleBusinessCode(code: number): void {
   switch (code) {
     case 40101:
     case 40102:

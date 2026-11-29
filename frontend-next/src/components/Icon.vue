@@ -45,6 +45,7 @@ const paths: Record<string, string> = {
   dots: 'M6 12h.01|M12 12h.01|M18 12h.01',
   play: 'M9 6.5 18 12l-9 5.5v-11Z',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z|M12 11v5|M12 8h.01',
+  alert: 'M12 3 22 20H2L12 3Z|M12 9v5|M12 17h.01',
 }
 
 const list = computed(() => (paths[props.name] ?? '').split('|').filter(Boolean))
