@@ -4,7 +4,7 @@ import Icon from '@/components/Icon.vue'
 import Heatmap from '@/components/Heatmap.vue'
 import { workbenchApi } from '@/api'
 import type { GrowthLedgerItem, GrowthResult, StudentWorkbench } from '@/api/types'
-import { formatClock, formatDate, parseTime, difficultyLabel } from '@/lib/format'
+import { difficultyLabel, formatClock, formatDate } from '@/lib/format'
 
 const loading = ref(true)
 const errorText = ref('')
@@ -36,43 +36,16 @@ const hasActivity = computed(() =>
 )
 const ledger = computed(() => growth.value?.ledger ?? [])
 
-interface LedgerGroup {
-  key: string
-  label: string
-  xp: number
-  items: GrowthLedgerItem[]
+function ledgerTime(value: string): string {
+  return `${formatDate(value)} ${formatClock(value)}`
 }
 
-function dayKey(value: string): string {
-  const date = parseTime(value)
-  if (!date) return 'unknown'
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-}
-
-function dayLabel(value: string): string {
-  const date = parseTime(value)
-  if (!date) return '日期未知'
-  const today = new Date()
-  const offset = Math.round(
-    (new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() -
-      new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) /
-      86400000,
-  )
-  if (offset === 0) return '今天'
-  if (offset === 1) return '昨天'
-  return formatDate(value)
-}
-
-const groups = computed<LedgerGroup[]>(() => {
-  const map = new Map<string, LedgerGroup>()
-  for (const item of ledger.value) {
-    const key = dayKey(item.created_at)
-    const group = map.get(key) ?? { key, label: dayLabel(item.created_at), xp: 0, items: [] }
-    group.items.push(item)
-    group.xp += item.xp
-    map.set(key, group)
+const weekStats = computed(() => {
+  const recent = activity.value.slice(-7)
+  return {
+    answers: recent.reduce((sum, day) => sum + Math.max(0, day.answers ?? 0), 0),
+    days: recent.filter((day) => day.answers > 0).length,
   }
-  return [...map.values()]
 })
 
 const sourceMeta: Record<string, { label: string; icon: string }> = {
@@ -241,44 +214,12 @@ onMounted(() => {
         </div>
       </section>
 
-      <div class="growth__grid">
-        <section class="panel-glass growth__panel reveal" style="--i: 2" aria-labelledby="rhythm-title">
-          <div class="growth__panel-head">
-            <div>
-              <p class="eyebrow">RHYTHM · 近 12 周</p>
-              <h2 id="rhythm-title" class="growth__panel-title">每天答对几题，格子就亮几格。</h2>
-            </div>
-            <span v-if="bench" class="growth__badge">连续 {{ streak ?? 0 }} 天</span>
-          </div>
-
-          <div v-if="benchError" class="inline-state inline-state--error" role="alert">
-            <p>学习节奏没有加载出来：{{ benchError }}</p>
-            <button type="button" @click="load">重新加载</button>
-          </div>
-
-          <template v-else-if="bench">
-            <Heatmap
-              :days="activity"
-              :weeks="12"
-              :streak="streak ?? 0"
-              :today-xp="todayXp ?? 0"
-            />
-            <p v-if="!hasActivity" class="growth__hint">
-              <span class="dot" />
-              近 12 周还没有练习记录。去完成一份课程作业或练习，第一格就会亮起来。
-              <RouterLink to="/student/courses" class="text-link">
-                去课程
-                <Icon name="arrowRight" :size="12" />
-              </RouterLink>
-            </p>
-            <p v-else class="growth__hint">
-              <span class="dot" />
-              热力图按每天答对的题数计数，今日获得的 XP 显示在右下角。
-            </p>
-          </template>
-        </section>
-
-        <section class="panel-glass growth__panel reveal" style="--i: 3" aria-labelledby="ledger-title">
+      <div class="growth__stack">
+        <section
+          class="panel-glass growth__panel reveal"
+          style="--i: 2"
+          aria-labelledby="ledger-title"
+        >
           <div class="growth__panel-head">
             <div>
               <p class="eyebrow">XP LEDGER · 最近记录</p>
@@ -296,7 +237,7 @@ onMounted(() => {
             <span class="inline-state__icon"><Icon name="sparkle" :size="18" /></span>
             <p class="inline-state__title">还没有 XP 记录</p>
             <p class="inline-state__sub">
-              每天的第一次登录、每道答对的练习都会记在这里，累计 100 XP 就能升到 Lv.2。
+              每天的第一次登录、每道作答的练习都会记在这里，累计 100 XP 就能升到 Lv.2。
             </p>
             <RouterLink to="/student/courses" class="btn btn--ink btn--sm">
               去完成作业
@@ -304,34 +245,100 @@ onMounted(() => {
             </RouterLink>
           </div>
 
-          <ol v-else class="ledger">
-            <li v-for="group in groups" :key="group.key" class="ledger__group">
-              <div class="ledger__date">
-                <b>{{ group.label }}</b>
-                <span class="mono">+{{ group.xp }} XP</span>
-              </div>
-              <ul class="ledger__list">
-                <li v-for="item in group.items" :key="item.id" class="ledger__row">
-                  <span class="ledger__icon">
-                    <Icon :name="metaOf(item).icon" :size="14" />
-                  </span>
-                  <span class="ledger__main">
-                    <b>{{ metaOf(item).label }}</b>
-                    <small>{{ markerOf(item) }} · {{ formatClock(item.created_at) }}</small>
-                  </span>
-                  <RouterLink
-                    v-if="ledgerLink(item)"
-                    :to="ledgerLink(item)!"
-                    class="ledger__link"
-                  >
-                    看答卷
-                    <Icon name="arrowUpRight" :size="12" />
-                  </RouterLink>
-                  <span class="ledger__xp mono">+{{ item.xp }}</span>
-                </li>
-              </ul>
-            </li>
-          </ol>
+          <div v-else class="ledger">
+            <div class="ledger__head" aria-hidden="true">
+              <span>来源</span>
+              <span>说明</span>
+              <span class="ledger__head-xp">经验</span>
+              <span class="ledger__head-time">时间</span>
+            </div>
+            <div v-for="item in ledger" :key="item.id" class="ledger__row">
+              <span class="ledger__source">
+                <span class="ledger__icon">
+                  <Icon :name="metaOf(item).icon" :size="14" />
+                </span>
+                <b>{{ metaOf(item).label }}</b>
+              </span>
+              <span class="ledger__note">
+                {{ markerOf(item) }}
+                <RouterLink
+                  v-if="ledgerLink(item)"
+                  :to="ledgerLink(item)!"
+                  class="ledger__link"
+                >
+                  看答卷
+                  <Icon name="arrowUpRight" :size="12" />
+                </RouterLink>
+              </span>
+              <span class="ledger__xp mono">+{{ item.xp }}</span>
+              <span class="ledger__time mono">{{ ledgerTime(item.created_at) }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section
+          class="panel-glass growth__panel reveal"
+          style="--i: 3"
+          aria-labelledby="rhythm-title"
+        >
+          <div class="growth__panel-head">
+            <div>
+              <p class="eyebrow">RHYTHM · 近 12 周</p>
+              <h2 id="rhythm-title" class="growth__panel-title">每天答几题，格子就亮几格。</h2>
+            </div>
+            <span v-if="bench" class="growth__badge">连续 {{ streak ?? 0 }} 天</span>
+          </div>
+
+          <div v-if="benchError" class="inline-state inline-state--error" role="alert">
+            <p>学习节奏没有加载出来：{{ benchError }}</p>
+            <button type="button" @click="load">重新加载</button>
+          </div>
+
+          <template v-else-if="bench">
+            <div class="rhythm">
+              <Heatmap
+                class="rhythm__heat"
+                :days="activity"
+                :weeks="12"
+                :streak="streak ?? 0"
+                :today-xp="todayXp ?? 0"
+              />
+              <aside class="rhythm__side" aria-label="本周学习节奏">
+                <p class="rhythm__kicker">THIS WEEK · 本周</p>
+                <p class="rhythm__value mono">
+                  {{ weekStats.answers }}<small>题</small>
+                </p>
+                <p class="rhythm__value-label">本周作答</p>
+                <dl class="rhythm__facts">
+                  <div>
+                    <dt>本周有练习</dt>
+                    <dd>{{ weekStats.days }} 天</dd>
+                  </div>
+                  <div>
+                    <dt>连续学习</dt>
+                    <dd>{{ streak ?? 0 }} 天</dd>
+                  </div>
+                  <div>
+                    <dt>今日获得</dt>
+                    <dd class="is-lime mono">+{{ todayXp ?? 0 }} XP</dd>
+                  </div>
+                </dl>
+                <p class="rhythm__tip">格子越深，当天作答越多；浅色格子是已过去但没有练习的日期。</p>
+              </aside>
+            </div>
+            <p v-if="!hasActivity" class="growth__hint">
+              <span class="dot" />
+              近 12 周还没有练习记录。去完成一份课程作业或练习，第一格就会亮起来。
+              <RouterLink to="/student/courses" class="text-link">
+                去课程
+                <Icon name="arrowRight" :size="12" />
+              </RouterLink>
+            </p>
+            <p v-else class="growth__hint">
+              <span class="dot" />
+              热力图按每天作答的题数计数，今日获得的 XP 显示在右下角。
+            </p>
+          </template>
         </section>
       </div>
     </template>
@@ -495,13 +502,12 @@ onMounted(() => {
   color: rgba(238, 245, 240, 0.42);
 }
 
-/* ---------- 双栏 ---------- */
-.growth__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+/* ---------- 面板栈：表上图下 ---------- */
+.growth__stack {
+  display: flex;
+  flex-direction: column;
   gap: 18px;
   margin-top: 20px;
-  align-items: start;
 }
 
 .growth__panel {
@@ -629,92 +635,83 @@ onMounted(() => {
   text-decoration: underline;
 }
 
-/* ---------- XP 明细 ---------- */
+/* ---------- XP 明细表 ---------- */
 .ledger {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  max-height: 540px;
-  margin: 0;
-  padding: 0 6px 0 0;
-  list-style: none;
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 
-.ledger__group {
-  min-width: 0;
-}
-
-.ledger__date {
-  display: flex;
+.ledger__head,
+.ledger__row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.9fr) 64px 128px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 8px;
+  gap: 14px;
+}
+
+.ledger__head {
+  padding: 0 10px 9px;
   border-bottom: 1px solid var(--color-line-soft);
-}
-
-.ledger__date b {
-  font-size: 11.5px;
+  font-size: 9.5px;
   font-weight: 650;
-  color: var(--color-ink);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
 }
 
-.ledger__date span {
-  font-size: 10.5px;
-  color: var(--color-lime-deep);
-}
-
-.ledger__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.ledger__head-xp,
+.ledger__head-time {
+  text-align: right;
 }
 
 .ledger__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 0;
+  padding: 11px 10px;
   border-bottom: 1px solid rgba(19, 26, 21, 0.045);
+  transition: background var(--dur);
 }
 
 .ledger__row:last-child {
   border-bottom: 0;
 }
 
+.ledger__row:hover {
+  background: rgba(19, 26, 21, 0.022);
+}
+
+.ledger__source {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ledger__source b {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ledger__icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
   background: rgba(19, 26, 21, 0.035);
   color: var(--color-ink-2);
 }
 
-.ledger__main {
+.ledger__note {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-}
-
-.ledger__main b {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
-.ledger__main small {
   overflow: hidden;
-  font-size: 10.5px;
-  line-height: 1.5;
+  font-size: 11px;
   color: var(--color-ink-3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -725,7 +722,7 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--color-ink-3);
   transition: color var(--dur);
@@ -736,12 +733,104 @@ onMounted(() => {
 }
 
 .ledger__xp {
-  flex: none;
-  min-width: 42px;
   text-align: right;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-lime-deep);
+}
+
+.ledger__time {
+  text-align: right;
+  font-size: 10px;
+  color: var(--color-ink-3);
+  white-space: nowrap;
+}
+
+/* ---------- 热力与本周 ---------- */
+.rhythm {
+  display: grid;
+  grid-template-columns: minmax(0, 500px) minmax(0, 1fr);
+  gap: 36px;
+  align-items: start;
+}
+
+.rhythm__heat {
+  min-width: 0;
+}
+
+.rhythm__side {
+  padding-left: 32px;
+  border-left: 1px solid var(--color-line-soft);
+}
+
+.rhythm__kicker {
+  margin: 0;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  color: var(--color-ink-3);
+}
+
+.rhythm__value {
+  margin: 14px 0 0;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  color: var(--color-ink);
+}
+
+.rhythm__value small {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--color-ink-3);
+}
+
+.rhythm__value-label {
+  margin: 6px 0 0;
+  font-size: 10.5px;
+  color: var(--color-ink-3);
+}
+
+.rhythm__facts {
+  display: flex;
+  flex-direction: column;
+  margin: 20px 0 0;
+  padding: 0;
+}
+
+.rhythm__facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--color-line-soft);
+}
+
+.rhythm__facts dt {
+  font-size: 10.5px;
+  color: var(--color-ink-3);
+}
+
+.rhythm__facts dd {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.rhythm__facts dd.is-lime {
+  color: var(--color-lime-deep);
+}
+
+.rhythm__tip {
+  margin: 18px 0 0;
+  font-size: 10.5px;
+  line-height: 1.75;
+  color: var(--color-ink-3);
 }
 
 /* ---------- 骨架 ---------- */
@@ -778,13 +867,19 @@ onMounted(() => {
 }
 
 @media (max-width: 1040px) {
-  .growth__grid {
+  .rhythm {
     grid-template-columns: 1fr;
+    gap: 26px;
   }
 
-  .ledger {
-    max-height: none;
-    padding-right: 0;
+  .rhythm__side {
+    padding: 22px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--color-line-soft);
+  }
+
+  .rhythm__facts {
+    max-width: 420px;
   }
 }
 
@@ -814,7 +909,7 @@ onMounted(() => {
     font-size: 20px;
   }
 
-  .growth__grid {
+  .growth__stack {
     gap: 14px;
     margin-top: 16px;
   }
@@ -833,8 +928,46 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
 
-  .ledger__main small {
+  .ledger__head {
+    display: none;
+  }
+
+  .ledger__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 4px;
+  }
+
+  .ledger__source {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .ledger__xp {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+
+  .ledger__note {
+    grid-column: 1;
+    grid-row: 2;
+    overflow: visible;
     white-space: normal;
+  }
+
+  .ledger__time {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: right;
+  }
+
+  .rhythm__value {
+    font-size: 36px;
+  }
+
+  .rhythm__side {
+    padding-top: 20px;
   }
 }
 </style>
