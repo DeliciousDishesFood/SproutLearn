@@ -10,10 +10,8 @@ import type {
   SaveAnswerPayload,
 } from './types'
 
-export interface SubmitAttemptResult {
-  score: number
-  rate: number
-}
+/** 实测提交返回完整结果（attempt / paper / answers），与 GET /result 同形。 */
+export type SubmitAttemptResult = AttemptResult
 
 export const attemptsApi = {
   mine: (params: { page?: number; page_size?: number } = {}) =>
