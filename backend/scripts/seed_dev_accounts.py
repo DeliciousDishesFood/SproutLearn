@@ -28,6 +28,10 @@ STUDENT_EMAIL = "dev.student@example.com"
 STUDENT_NAME = "开发测试学生"
 STUDENT_NO = "DEV001"
 
+# 闸门测试账号：G2（未验证邮箱）/ G3（无激活班级）
+UNVERIFIED_EMAIL = "dev.noverify@example.com"
+NOCLASS_EMAIL = "dev.noclass@example.com"
+
 CLASS_CODE = "DEV00001"
 CLASS_NAME = "开发测试班"
 COURSE_NAME = "开发测试课程"
@@ -116,6 +120,29 @@ def _enroll(db, student: Student, klass: Class) -> ClassEnrollment:
     return row
 
 
+def _gate_student(
+    db, *, email: str, name: str, student_no: str, email_verified: int
+) -> Student:
+    """闸门测试专用：无入班关系（G3 40916）或邮箱未验证（G2 40306）。"""
+    student = db.query(Student).filter(Student.email == email).first()
+    if student is not None:
+        return student
+    student = Student(
+        class_id=None,
+        student_no=student_no,
+        name=name,
+        password_hash=hash_password(DEV_PASSWORD),
+        email=email,
+        email_verified=email_verified,
+        status=1,
+        auth_version=1,
+        must_change_password=0,
+    )
+    db.add(student)
+    db.flush()
+    return student
+
+
 def main() -> None:
     settings = get_settings()
     if settings.app_env == "production":
@@ -127,11 +154,27 @@ def main() -> None:
         klass = _klass(db, teacher)
         student = _student(db)
         _enroll(db, student, klass)
+        unverified = _gate_student(
+            db,
+            email=UNVERIFIED_EMAIL,
+            name="未验证邮箱学生",
+            student_no="DEV002",
+            email_verified=0,
+        )
+        noclass = _gate_student(
+            db,
+            email=NOCLASS_EMAIL,
+            name="无班级学生",
+            student_no="DEV003",
+            email_verified=1,
+        )
         db.commit()
-        print(f"teacher   id={teacher.id}  email={TEACHER_EMAIL}")
-        print(f"class     id={klass.id}    code={CLASS_CODE}  name={CLASS_NAME}")
-        print(f"student   id={student.id}  email={STUDENT_EMAIL}")
-        print(f"password  {DEV_PASSWORD}")
+        print(f"teacher    id={teacher.id}  email={TEACHER_EMAIL}")
+        print(f"class      id={klass.id}    code={CLASS_CODE}  name={CLASS_NAME}")
+        print(f"student    id={student.id}  email={STUDENT_EMAIL}")
+        print(f"unverified id={unverified.id}  email={UNVERIFIED_EMAIL}  (G2 -> 40306)")
+        print(f"noclass    id={noclass.id}  email={NOCLASS_EMAIL}  (G3 -> 40916)")
+        print(f"password   {DEV_PASSWORD}")
     except Exception:
         db.rollback()
         raise
