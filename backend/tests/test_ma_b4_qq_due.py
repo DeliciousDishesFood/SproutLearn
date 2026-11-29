@@ -301,7 +301,7 @@ def test_0015_migration_script_unlocked_not_executed_order():
         / "0015_drop_legacy_class_columns.py"
     ).read_text(encoding="utf-8")
     assert 'revision = "0015_drop_legacy_class_columns"' in script
-    assert 'down_revision = "0017_m2_action_draft"' in script
+    assert 'down_revision = "0018_platform_knowledge_scope"' in script
     assert script.index("DROP FOREIGN KEY `fk_student_class`") < script.index(
         "DROP COLUMN `class_id`"
     )

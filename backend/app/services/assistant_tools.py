@@ -197,21 +197,25 @@ def scores(db: Session, ctx: ToolContext, args: ScoresArgs) -> ToolOutcome:
 
 
 def knowledge_search(db: Session, ctx: ToolContext, args: KnowledgeArgs) -> ToolOutcome:
+    platform_words = ("怎么", "如何", "创建", "建班", "组卷", "导入", "发布", "机器人", "绑定", "密码", "导出", "指南")
     result = retrieve(
         args.query,
         ctx.scope,
         top_k=args.top_k,
         score_threshold=args.score_threshold,
         db=db,
+        include_platform=any(word in args.query for word in platform_words),
     )
     if result.reason == "keyword_error":
         return ToolOutcome("error", {"class_id": ctx.class_id}, "知识库检索失败", degraded=True, error_code=50301)
     enriched = []
     for item in result.items:
         chunk = db.get(KnowledgeChunk, item.get("knowledge_id"))
-        if chunk is None or chunk.class_id != ctx.class_id:
+        if chunk is None:
             continue
         doc = db.get(KnowledgeDoc, chunk.doc_id)
+        if chunk.class_id != ctx.class_id and not (doc is not None and doc.class_id is None):
+            continue
         enriched.append(
             {
                 **item,

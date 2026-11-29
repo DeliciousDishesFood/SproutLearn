@@ -102,6 +102,7 @@ def retrieve(
     top_k: int = 5,
     score_threshold: float = 0.35,
     *,
+    include_platform: bool = False,
     db: Session | None = None,
     embedder: EmbeddingClient | None = None,
     store: Any | None = None,
@@ -128,6 +129,17 @@ def retrieve(
             store=store,
             raise_on_error=True,
         )
+        if include_platform:
+            platform_hits = vector_service.search(
+                text,
+                {"scope": "platform", "source_type": "knowledge_doc"},
+                min(max(top_k, 1), 8),
+                embedder=embedder,
+                store=store,
+                raise_on_error=True,
+            )
+            seen = {hit.get("id") for hit in hits}
+            hits.extend(hit for hit in platform_hits if hit.get("id") not in seen)
     except Exception as exc:  # noqa: BLE001 - 旁路必须可降级
         logger.warning(f"assistant_retrieval reason=vector_error class_id={class_id} err={type(exc).__name__}")
         hits = []

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { BookOpen, ClipboardList, FileText, RefreshCw, Settings, Users } from 'lucide-vue-next'
 import BaseTabs from '@/components/ui/BaseTabs.vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseRadioGroup from '@/components/ui/BaseRadioGroup.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import StudentTable from '@/components/business/StudentTable.vue'
@@ -14,7 +15,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { classesApi } from '@/api/classes'
 import { accountApi } from '@/api/account'
-import { reportApi } from '@/api/report'
+import { reportApi, type ReportFile } from '@/api/report'
 import { papersApi } from '@/api/papers'
 import { toUserMessage } from '@/api/client'
 import type { ClassDetail, InviteCodeInfo, PaperItem, StudentListItem } from '@/api/contract'
@@ -24,6 +25,7 @@ import {
   formatDateTime,
   paperStatusTone,
 } from '@/utils/format'
+import { REPORT_PRESET_OPTIONS, presetRange, type ReportPreset } from '@/utils/report'
 import { useUiStore } from '@/stores/ui'
 import { useToast } from '@/composables/useToast'
 
@@ -72,30 +74,68 @@ const tempCopied = ref(false)
 // ── 停用/恢复 ─────────────────────────────────────────────
 const statusTarget = ref<StudentListItem | null>(null)
 const reportStudentId = ref<number | null>(null)
-const reportFrom = ref(new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10))
-const reportTo = ref(new Date().toISOString().slice(0, 10))
+const reportPreset = ref<ReportPreset>('30d')
+const reportFrom = ref(presetRange('30d').from)
+const reportTo = ref(presetRange('30d').to)
 const reportLoading = ref(false)
+const reportResult = ref<{ pages: number | null; from: string; to: string; student: string } | null>(null)
+const reportUrl = ref('')
+const reportFileName = ref('')
+
+watch(reportPreset, (preset) => {
+  if (preset === 'custom') return
+  const range = presetRange(preset)
+  reportFrom.value = range.from
+  reportTo.value = range.to
+})
 
 async function downloadTeacherReport(): Promise<void> {
   if (!reportStudentId.value) return
+  if (reportFrom.value > reportTo.value) {
+    toast.error('开始日期不能晚于结束日期')
+    return
+  }
   reportLoading.value = true
+  const from = reportFrom.value
+  const to = reportTo.value
+  const studentName =
+    filteredStudents.value.find((item) => item.id === reportStudentId.value)?.name ??
+    `学生 ${reportStudentId.value}`
   try {
-    const blob = await reportApi.download(reportFrom.value, reportTo.value, {
+    const file: ReportFile = await reportApi.generate(from, to, {
       class_id: classId.value,
       student_id: reportStudentId.value,
     })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `学情报告_${reportFrom.value}_${reportTo.value}.pdf`
-    a.click()
-    URL.revokeObjectURL(url)
+    if (reportUrl.value) URL.revokeObjectURL(reportUrl.value)
+    reportUrl.value = URL.createObjectURL(file.blob)
+    reportFileName.value = `学情报告_${studentName}_${from}_${to}.pdf`
+    reportResult.value = { pages: file.pages, from, to, student: studentName }
+    const anchor = document.createElement('a')
+    anchor.href = reportUrl.value
+    anchor.download = reportFileName.value
+    anchor.click()
   } catch (error) {
     toast.error(toUserMessage(error))
   } finally {
     reportLoading.value = false
   }
 }
+
+function redownloadTeacherReport(): void {
+  if (!reportUrl.value) return
+  const anchor = document.createElement('a')
+  anchor.href = reportUrl.value
+  anchor.download = reportFileName.value
+  anchor.click()
+}
+
+function dismissTeacherReport(): void {
+  reportResult.value = null
+}
+
+onBeforeUnmount(() => {
+  if (reportUrl.value) URL.revokeObjectURL(reportUrl.value)
+})
 const statusSaving = ref(false)
 
 const restoreOpen = ref(false)
@@ -459,10 +499,42 @@ onMounted(async () => {
             <option :value="null">选择学生</option>
             <option v-for="s in filteredStudents" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
-          <input v-model="reportFrom" type="date" class="input" aria-label="报告开始日期" />
+          <BaseRadioGroup
+            v-model="reportPreset"
+            :options="REPORT_PRESET_OPTIONS"
+            size="sm"
+            aria-label="报告时间范围"
+          />
+          <input
+            v-model="reportFrom"
+            class="input"
+            type="date"
+            aria-label="报告开始日期"
+            @input="reportPreset = 'custom'"
+          />
           <span>至</span>
-          <input v-model="reportTo" type="date" class="input" aria-label="报告结束日期" />
-          <BaseButton :loading="reportLoading" :disabled="!reportStudentId" @click="downloadTeacherReport">导出学情报告</BaseButton>
+          <input
+            v-model="reportTo"
+            class="input"
+            type="date"
+            aria-label="报告结束日期"
+            @input="reportPreset = 'custom'"
+          />
+          <BaseButton :loading="reportLoading" :disabled="!reportStudentId" @click="downloadTeacherReport">
+            导出学情报告
+          </BaseButton>
+        </div>
+        <div v-if="reportResult" class="report-result" role="status">
+          <div class="report-result__main">
+            <strong>
+              已生成 {{ reportResult.pages ? `${reportResult.pages} 页` : '报告' }}，含成绩趋势与薄弱点
+            </strong>
+            <span class="small muted">{{ reportResult.student }} · {{ reportResult.from }} 至 {{ reportResult.to }}</span>
+          </div>
+          <div class="row">
+            <BaseButton size="sm" @click="redownloadTeacherReport">再次下载</BaseButton>
+            <BaseButton size="sm" variant="ghost" @click="dismissTeacherReport">关闭</BaseButton>
+          </div>
         </div>
         <StudentTable
           :items="filteredStudents"
@@ -606,6 +678,43 @@ onMounted(async () => {
   letter-spacing: 0.08em;
   user-select: all;
   word-break: break-all;
+}
+
+.report-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--lime);
+  border-radius: 10px;
+  background: var(--lime-wash);
+}
+
+.report-result__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 导出区三个原生控件按内容宽度排一行，避免 1440 下整行换行堆叠。 */
+.report-export select.input {
+  width: auto;
+  min-width: 180px;
+}
+
+.report-export input[type='date'] {
+  width: auto;
+  min-width: 150px;
+}
+
+@media (max-width: 640px) {
+  .report-export select.input,
+  .report-export input[type='date'] {
+    width: 100%;
+  }
 }
 
 @media (max-width: 640px) {

@@ -1,17 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Sprout } from 'lucide-vue-next'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import HeatDots from '@/components/ui/HeatDots.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseRadioGroup from '@/components/ui/BaseRadioGroup.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import BaseSkeleton from '@/components/ui/BaseSkeleton.vue'
 import { workbenchApi } from '@/api/workbench'
 import { notificationsApi } from '@/api/notifications'
-import { reportApi } from '@/api/report'
+import { reportApi, type ReportFile } from '@/api/report'
+import { enrollmentsApi } from '@/api/enrollments'
 import { toUserMessage } from '@/api/client'
-import type { ActivityDay, StudentWorkbench } from '@/api/contract'
+import type { ActivityDay, MyClassItem, StudentWorkbench } from '@/api/contract'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { useToast } from '@/composables/useToast'
+import {
+  REPORT_PRESET_OPTIONS,
+  downloadBlob,
+  presetRange,
+  type ReportPreset,
+} from '@/utils/report'
 import {
   ATTEMPT_STATUS_LABEL,
   formatDateTime,
@@ -22,31 +33,138 @@ import {
 
 const auth = useAuthStore()
 const ui = useUiStore()
+const toast = useToast()
 
 const workbench = ref<StudentWorkbench | null>(null)
 const activity = ref<ActivityDay[]>([])
 const loading = ref(true)
 const errorText = ref('')
-const reportFrom = ref(new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10))
-const reportTo = ref(new Date().toISOString().slice(0, 10))
+
+// ── 学情报告导出：快捷时间范围 + 多课程选择 + 生成结果提示 ─────────
+const reportPreset = ref<ReportPreset>('30d')
+const reportFrom = ref(presetRange('30d').from)
+const reportTo = ref(presetRange('30d').to)
 const reportLoading = ref(false)
+const myClasses = ref<MyClassItem[]>([])
+const reportClassId = ref<number | null>(null)
+const reportResult = ref<{ pages: number | null; from: string; to: string; course: string } | null>(null)
+const reportUrl = ref('')
+const reportFileName = ref('')
+
+watch(reportPreset, (preset) => {
+  if (preset === 'custom') return
+  const range = presetRange(preset)
+  reportFrom.value = range.from
+  reportTo.value = range.to
+})
+
+const courseOptions = computed(() =>
+  myClasses.value.map((item) => ({
+    value: item.class_id,
+    label: item.course_name
+      ? `${item.course_name}${item.class_name ? ` · ${item.class_name}` : ''}`
+      : item.class_name ?? `课程 ${item.class_id}`,
+  })),
+)
+const reportCourseLabel = computed(
+  () => courseOptions.value.find((item) => item.value === reportClassId.value)?.label ?? '',
+)
+const switchHint = computed(() =>
+  myClasses.value.length > 1 &&
+  reportClassId.value !== null &&
+  reportClassId.value !== auth.student?.class_id
+    ? '所选课程不是当前课程：生成时会先切换课程，页面刷新后自动继续导出。'
+    : '',
+)
+
+/** 切换课程会让页面按 class_id 重载，待导出参数临时存 sessionStorage 以便续作。 */
+const PENDING_EXPORT_KEY = 'sproutlearn.v3.report.pending'
+
+async function loadReportClasses(): Promise<void> {
+  try {
+    const result = await enrollmentsApi.listMine()
+    myClasses.value = result.list.filter((item) => item.status === 1)
+    reportClassId.value = auth.student?.class_id ?? myClasses.value[0]?.class_id ?? null
+  } catch {
+    myClasses.value = []
+  }
+}
+
+function storeReport(file: ReportFile, from: string, to: string): void {
+  if (reportUrl.value) URL.revokeObjectURL(reportUrl.value)
+  reportUrl.value = URL.createObjectURL(file.blob)
+  reportFileName.value = `学情报告_${from}_${to}.pdf`
+  reportResult.value = { pages: file.pages, from, to, course: reportCourseLabel.value }
+  downloadBlob(file.blob, reportFileName.value)
+}
 
 async function downloadReport(): Promise<void> {
+  if (reportLoading.value) return
+  if (reportFrom.value > reportTo.value) {
+    toast.error('开始日期不能晚于结束日期')
+    return
+  }
+  const from = reportFrom.value
+  const to = reportTo.value
+  const targetClass = myClasses.value.length > 1 ? reportClassId.value : null
+  // 学生报告只针对当前激活课程：选了其他课程时先切换，待重载后自动续作导出。
+  if (targetClass !== null && targetClass !== auth.student?.class_id) {
+    sessionStorage.setItem(
+      PENDING_EXPORT_KEY,
+      JSON.stringify({ from, to, class_id: targetClass }),
+    )
+    toast.info(`正在切换到「${reportCourseLabel.value}」…`)
+    await auth.switchClass(targetClass)
+    return
+  }
   reportLoading.value = true
+  errorText.value = ''
   try {
-    const blob = await reportApi.download(reportFrom.value, reportTo.value)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `学情报告_${reportFrom.value}_${reportTo.value}.pdf`
-    a.click()
-    URL.revokeObjectURL(url)
+    const file = await reportApi.generate(
+      from,
+      to,
+      targetClass !== null ? { class_id: targetClass } : {},
+    )
+    storeReport(file, from, to)
   } catch (error) {
     errorText.value = toUserMessage(error)
   } finally {
     reportLoading.value = false
   }
 }
+
+/** 课程切换重载后继续上次未完成的导出（同一课程才继续）。 */
+async function resumePendingExport(): Promise<void> {
+  const raw = sessionStorage.getItem(PENDING_EXPORT_KEY)
+  if (!raw) return
+  sessionStorage.removeItem(PENDING_EXPORT_KEY)
+  try {
+    const pendingExport = JSON.parse(raw) as { from: string; to: string; class_id: number }
+    if (pendingExport.class_id !== auth.student?.class_id) return
+    reportFrom.value = pendingExport.from
+    reportTo.value = pendingExport.to
+    reportPreset.value = 'custom'
+    await downloadReport()
+  } catch {
+    // 续作参数损坏时忽略，不影响正常导出
+  }
+}
+
+function redownloadReport(): void {
+  if (!reportUrl.value) return
+  const anchor = document.createElement('a')
+  anchor.href = reportUrl.value
+  anchor.download = reportFileName.value
+  anchor.click()
+}
+
+function dismissReport(): void {
+  reportResult.value = null
+}
+
+onBeforeUnmount(() => {
+  if (reportUrl.value) URL.revokeObjectURL(reportUrl.value)
+})
 
 const pending = computed(() => workbench.value?.pending_papers ?? workbench.value?.pending ?? [])
 const recent = computed(() => workbench.value?.recent_scores ?? workbench.value?.recent ?? [])
@@ -83,7 +201,11 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  void load()
+  await loadReportClasses()
+  await resumePendingExport()
+})
 </script>
 
 <template>
@@ -93,18 +215,68 @@ onMounted(load)
       <h1>{{ greeting() }}，{{ auth.displayName }}</h1>
     </div>
     <div class="page-head__actions">
-      <div class="report-export">
-        <input v-model="reportFrom" type="date" class="input" aria-label="报告开始日期" />
-        <span>至</span>
-        <input v-model="reportTo" type="date" class="input" aria-label="报告结束日期" />
-        <button class="btn" :disabled="reportLoading" @click="downloadReport">
-          {{ reportLoading ? '生成中…' : '导出学情报告' }}
-        </button>
-      </div>
       <RouterLink class="btn" to="/student/growth">我的成长</RouterLink>
       <RouterLink class="btn btn--primary" to="/student/papers">去练习</RouterLink>
     </div>
   </header>
+
+  <section class="card report-export">
+    <header class="card__head">
+      <h2>学情报告</h2>
+      <span class="card__meta">PDF · 含成绩趋势、薄弱点与改进建议</span>
+    </header>
+    <div class="report-export__row">
+      <BaseRadioGroup
+        v-model="reportPreset"
+        :options="REPORT_PRESET_OPTIONS"
+        size="sm"
+        aria-label="报告时间范围"
+      />
+      <BaseSelect
+        v-if="courseOptions.length > 1"
+        v-model="reportClassId"
+        :options="courseOptions"
+        size="sm"
+        aria-label="选择要导出的课程"
+      />
+      <div class="report-export__dates">
+        <input
+          v-model="reportFrom"
+          class="input"
+          type="date"
+          aria-label="报告开始日期"
+          @input="reportPreset = 'custom'"
+        />
+        <span class="small muted">至</span>
+        <input
+          v-model="reportTo"
+          class="input"
+          type="date"
+          aria-label="报告结束日期"
+          @input="reportPreset = 'custom'"
+        />
+      </div>
+      <BaseButton variant="primary" :loading="reportLoading" @click="downloadReport">
+        {{ reportLoading ? '生成中…' : '生成学情报告' }}
+      </BaseButton>
+    </div>
+    <p v-if="switchHint" class="small muted report-export__hint">{{ switchHint }}</p>
+    <div v-if="reportResult" class="report-export__result" role="status">
+      <div class="report-export__result-main">
+        <strong>
+          已生成 {{ reportResult.pages ? `${reportResult.pages} 页` : '报告' }}，含成绩趋势与薄弱点
+        </strong>
+        <span class="small muted">
+          <template v-if="reportResult.course">{{ reportResult.course }} · </template>
+          {{ reportResult.from }} 至 {{ reportResult.to }} · {{ reportFileName }}
+        </span>
+      </div>
+      <div class="row">
+        <BaseButton size="sm" @click="redownloadReport">再次下载</BaseButton>
+        <BaseButton size="sm" variant="ghost" @click="dismissReport">关闭</BaseButton>
+      </div>
+    </div>
+  </section>
 
   <div v-if="errorText" class="notice notice--danger notice--with-action">
     <span>{{ errorText }}</span>
@@ -233,5 +405,67 @@ onMounted(load)
 </template>
 
 <style scoped>
-.report-export { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.report-export {
+  display: grid;
+  gap: 10px;
+}
+
+.report-export__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-export__dates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 自定义下拉默认 width:100%，导出区里按内容宽度显示，避免整行换行。 */
+.report-export :deep(.select) {
+  width: auto;
+  min-width: 240px;
+  max-width: 340px;
+}
+
+.report-export__hint {
+  margin: 0;
+}
+
+.report-export__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--lime);
+  border-radius: 10px;
+  background: var(--lime-wash);
+}
+
+.report-export__result-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .report-export__dates {
+    width: 100%;
+  }
+
+  .report-export__dates .input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .report-export :deep(.select) {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+}
 </style>

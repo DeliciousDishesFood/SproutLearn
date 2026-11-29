@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from loguru import logger
 from sqlalchemy import text
 
@@ -273,8 +273,12 @@ def connect_md():
 
 
 @app.get("/connect.html")
-def connect_html():
-    return FileResponse(_STATIC / "connect.html", media_type="text/html; charset=utf-8")
+def connect_html(request: Request):
+    base = settings.public_web_base_url.strip().rstrip("/")
+    if not base:
+        host = request.url.hostname or "127.0.0.1"
+        base = f"http://{host}:5174"
+    return RedirectResponse(f"{base}/connect.html", status_code=307)
 
 
 @app.get("/mcp/health")

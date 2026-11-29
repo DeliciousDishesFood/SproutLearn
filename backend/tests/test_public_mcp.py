@@ -34,4 +34,4 @@ def test_mcp_connect_md_no_key():
         response = mcp.get("/connect.md")
         assert response.status_code == 200
         assert response.text.startswith("> 本文档面向 AI Agent")
-        assert mcp.get("/connect.html").status_code == 200
+        assert mcp.get("/connect.html", follow_redirects=False).status_code == 307
