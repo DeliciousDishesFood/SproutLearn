@@ -311,9 +311,22 @@ export interface PaperListItem {
   my_attempt_status?: string | null
 }
 
+/** 教师试卷详情里题目的来源题库。 */
+export interface PaperBankRef {
+  id: number
+  name: string
+}
+
+/** 教师单卷详情：题目带标准答案与解析（学生接口不返回）。 */
+export interface PaperQuestionItem extends QuestionItem {
+  answer?: unknown
+  analysis?: string | null
+}
+
 /** 教师单卷详情（学生调用会 40301）。 */
 export interface PaperDetail extends PaperListItem {
-  questions?: QuestionItem[]
+  questions?: PaperQuestionItem[]
+  banks?: PaperBankRef[]
 }
 
 /** 兼容现有视图的旧名字。 */
@@ -447,24 +460,37 @@ export interface AnswerResultRow {
   type: string
   stem: string
   options?: QuestionOption[]
-  standard_answer: string | null
+  standard_answer?: unknown
   analysis: string | null
   knowledge_tag?: string | null
   difficulty?: Difficulty | null
   full_score: number
-  raw_answer: string | null
+  raw_answer?: unknown
   score: number
   is_correct: boolean | null
   engine?: string
   confidence?: number | null
   needs_review: boolean
   detail?: Record<string, unknown>
+  comment?: string | null
+}
+
+/** 教师复核记录。 */
+export interface ReviewRow {
+  id: number
+  answer_record_id: number
+  old_score: number
+  new_score: number
+  comment: string | null
+  created_at: string
 }
 
 export interface AttemptResult {
   attempt: AttemptInfo & { late?: boolean; needs_review?: boolean }
   paper: Partial<PaperListItem> & { id: number; title: string }
   answers: AnswerResultRow[]
+  reviews?: ReviewRow[]
+  grading_ms?: number
 }
 
 export interface SaveAnswerPayload {

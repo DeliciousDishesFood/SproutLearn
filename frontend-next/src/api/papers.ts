@@ -23,9 +23,9 @@ export const papersApi = {
   update: (paperId: number, payload: PaperUpdatePayload) =>
     unwrap<PaperDetail>(http.patch(`/papers/${paperId}`, payload)),
 
-  withdraw: (paperId: number) => unwrap<unknown>(http.patch(`/papers/${paperId}/withdraw`)),
+  withdraw: (paperId: number) => unwrap<PaperDetail>(http.patch(`/papers/${paperId}/withdraw`)),
 
-  publish: (paperId: number) => unwrap<unknown>(http.post(`/papers/${paperId}/publish`)),
+  publish: (paperId: number) => unwrap<PaperDetail>(http.post(`/papers/${paperId}/publish`)),
 
   /** 教师作答列表。 */
   attempts: (paperId: number, params: { page?: number; page_size?: number } = {}) =>
