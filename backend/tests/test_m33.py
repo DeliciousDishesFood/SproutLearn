@@ -50,7 +50,7 @@ def test_bot_config_env_managed_and_permissions(client, teacher_token, klass):
     saved = _put(client, teacher_token, klass["id"], allow_query_scores=True)
     assert saved.status_code == 200, saved.text
     data = saved.json()["data"]
-    assert data["app_id"] == "102000001"
+    assert data["app_id"] == "test-qq-app-id"
     assert data["allow_query_scores"] is True
     assert "app_secret" not in data and "secret_tail" not in data
     assert "app_secret" not in saved.text

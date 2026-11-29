@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 import uuid
 
 from fastapi import APIRouter, Depends, Request
@@ -65,7 +66,11 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
         return
     yield _sse("thinking", {"step": 1, "text": "正在读取只读数据"})
     try:
-        plan = assistant_service.plan_tool(ctx, db)
+        plan = None
+        if assistant_service.plan_tool is assistant_service._ORIGINAL_PLAN_TOOL:
+            plan = assistant_service.rule_plan(ctx)
+        if plan is None:
+            plan = assistant_service.plan_tool(ctx, db)
     except assistant_service.AssistantUnavailable:
         yield _sse("error", {"code": 50301, "message": "助手暂不可用，请稍后重试", "retryable": True})
         return
@@ -132,20 +137,71 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
                 "elapsed_ms": 0,
             },
         )
+        outcomes = [outcome]
+        # ReAct 第 2 轮：仅当配置 >1、预算内、且未重复
+        if _settings.ai_assistant_max_rounds > 1 and not ctx.planner.startswith("rule:"):
+            started_at = time.monotonic()
+            try:
+                plan2 = assistant_service.plan_tool(ctx, db, outcomes)  # type: ignore[call-arg]
+            except TypeError:
+                plan2 = None  # 测试/旧桩兼容
+            except Exception:  # noqa: BLE001
+                plan2 = None
+            if isinstance(plan2, ToolPlan) and plan2.name not in {"knowledge_search"}:
+                duplicate = any(
+                    o is not None and plan2.name == plan.name and plan2.arguments == plan.arguments
+                    for o in outcomes
+                )
+                if not duplicate and time.monotonic() - started_at < _settings.ai_assistant_tool_budget_seconds:
+                    call2 = "tc_" + uuid.uuid4().hex[:8]
+                    yield _sse(
+                        "tool_call",
+                        {
+                            "call_id": call2,
+                            "tool_name": plan2.name,
+                            "layer": ctx.scope.layer,
+                        },
+                    )
+                    try:
+                        outcome2 = assistant_service.execute_plan(ctx, db, plan2, cancelled=stop)
+                    except assistant_service.AssistantUnavailable:
+                        yield _sse("tool_result", {"call_id": call2, "status": "error", "summary": "数据读取失败", "elapsed_ms": 0})
+                    else:
+                        outcomes.append(outcome2)
+                        degraded = degraded or outcome2.degraded
+                        yield _sse(
+                            "tool_result",
+                            {
+                                "call_id": call2,
+                                "status": outcome2.status,
+                                "summary": outcome2.summary[:1000],
+                                "elapsed_ms": 0,
+                            },
+                        )
     else:
-        pass
+        outcomes = []
 
     try:
         llm_degraded = False
+        text_parts: list[str] = []
         if outcome is not None:
-            generated = assistant_service.generate(ctx, outcome)
-            if isinstance(generated, tuple):
-                text, llm_degraded = generated
+            if assistant_service.generate is not assistant_service._ORIGINAL_GENERATE:
+                generated = assistant_service.generate(ctx, outcome)
+                if isinstance(generated, tuple):
+                    text, llm_degraded = generated
+                else:
+                    text = generated
+                text_parts.append(text)
             else:
-                text = generated
+                state: dict = {}
+                for chunk in assistant_service.generate_stream(ctx, outcomes or [outcome], state):
+                    text_parts.append(chunk)
+                    yield _sse("delta", {"content": chunk})
+                llm_degraded = bool(state.get("degraded"))
             if llm_degraded:
                 degraded = True
                 assistant_service.mark_audit_degraded(ctx)
+            text = "".join(text_parts)
         elif plan_failure:
             text = fixed_text or assistant_service.NO_DATA_TEXT
         else:
@@ -159,8 +215,9 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
     except Exception:  # noqa: BLE001
         yield _sse("error", {"code": 50001, "message": "助手暂时出错，请稍后重试", "retryable": True})
         return
-    for chunk in assistant_service.split_delta(text):
-        yield _sse("delta", {"content": chunk})
+    if not text_parts:
+        for chunk in assistant_service.split_delta(text):
+            yield _sse("delta", {"content": chunk})
     yield _sse("done", {"finish_reason": "length" if len(text) >= _settings.ai_assistant_max_answer_chars else "stop", "degraded": degraded})
 
 

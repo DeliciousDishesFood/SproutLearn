@@ -382,3 +382,64 @@ def test_keyword_error_tool_is_error_degraded(monkeypatch, client, student):
     assert result.status == "error"
     assert result.degraded is True
     assert result.error_code == 50301
+
+
+def test_true_stream_deltas_not_aggregated(client, student, monkeypatch):
+    _allow(monkeypatch)
+    monkeypatch.setattr(assistant_service, "plan_tool", lambda ctx, db: ToolPlan("papers", {}))
+    monkeypatch.setattr(assistant_service, "execute_plan", lambda ctx, db, plan, cancelled=None: assistant_tools.ToolOutcome("ok", {}, "ok"))
+    def chunks(ctx, outcomes, state):
+        state["degraded"] = False
+        yield "第一"
+        yield "第二"
+    monkeypatch.setattr(assistant_service, "generate_stream", chunks)
+    response = client.post("/api/v1/ai/assistant/stream", headers={"Authorization": f"Bearer {student['token']}"}, json=_body())
+    deltas = [e[1]["content"] for e in _events(response) if e[0] == "delta"]
+    assert deltas == ["第一", "第二"]
+
+
+def test_role_prompts_differ():
+    from app.deps import CurrentUser
+    from app.services.retrieval.service import SubjectScope
+
+    def ctx(role):
+        return assistant_service.AssistantContext(
+            request_id="r", conversation_id="c" * 36, message="x", history=[],
+            current=CurrentUser(user_id=1, role=role, class_id=1, jti="t", exp=0),
+            scope=SubjectScope(role=role, subject_id=1, class_ids=(1,), layer="personal" if role == "student" else "management"),
+            class_id=1,
+        )
+    student = assistant_service._system_prompt(ctx("student"))
+    teacher = assistant_service._system_prompt(ctx("teacher"))
+    assert "小芽" in student
+    assert "教学助理" in teacher and "本班" in teacher
+
+
+def test_rule_fast_path_priority():
+    from app.deps import CurrentUser
+    from app.services.retrieval.service import SubjectScope
+
+    def ctx(role, msg):
+        return assistant_service.AssistantContext(
+            request_id="r", conversation_id="c" * 36, message=msg, history=[],
+            current=CurrentUser(user_id=1, role=role, class_id=1, jti="t", exp=0),
+            scope=SubjectScope(role=role, subject_id=1, class_ids=(1,), layer="personal" if role == "student" else "management"),
+            class_id=1,
+        )
+    assert assistant_service.rule_plan(ctx("student", "我最近成绩怎么样")).name == "scores"
+    assert assistant_service.rule_plan(ctx("student", "我有哪次作业没交")).name == "papers"
+    assert assistant_service.rule_plan(ctx("teacher", "本班这周提交率")).name == "class_overview"
+    assert assistant_service.rule_plan(ctx("student", "本班这周提交率")).name == "papers"
+
+
+def test_class_overview_teacher_only(client, teacher, student, klass):
+    from app.services.assistant_tools import class_overview, ToolContext
+    from app.services.retrieval.service import SubjectScope
+
+    with client.testing_session() as db:
+        teacher_scope = SubjectScope(role="teacher", subject_id=teacher["user"]["id"], class_ids=(klass["id"],), layer="management")
+        ok = class_overview(db, ToolContext(scope=teacher_scope, class_id=klass["id"], request_id="r"))
+        assert ok.status == "ok"
+        student_scope = SubjectScope(role="student", subject_id=student["user"]["id"], class_ids=(klass["id"],), layer="personal")
+        denied = class_overview(db, ToolContext(scope=student_scope, class_id=klass["id"], request_id="r"))
+        assert denied.status == "denied" and denied.error_code == 40301

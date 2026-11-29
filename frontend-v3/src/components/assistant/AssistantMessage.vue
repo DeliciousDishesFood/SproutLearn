@@ -33,8 +33,14 @@ const hasContent = computed(() => props.message.content.length > 0)
         :steps="message.thinking"
         :live="streaming"
         :has-content="hasContent"
+      >
+        <AssistantToolCard v-if="message.tool" :tool="message.tool" :message-index="index" />
+      </AssistantThinking>
+      <AssistantToolCard
+        v-else-if="message.tool"
+        :tool="message.tool"
+        :message-index="index"
       />
-      <AssistantToolCard v-if="message.tool" :tool="message.tool" :message-index="index" />
 
       <div v-if="waiting" class="bubble bubble--assistant bubble--waiting" aria-label="正在思考">
         <span class="dot" />

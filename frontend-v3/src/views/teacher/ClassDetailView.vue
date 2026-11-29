@@ -32,14 +32,14 @@ const ui = useUiStore()
 const toast = useToast()
 
 const classId = computed(() => Number(route.params.classId))
-const tab = ref('overview')
+const tab = ref(String(useRoute().query.tab || 'overview'))
 const detail = ref<ClassDetail | null>(null)
 const invite = ref<InviteCodeInfo | null>(null)
 const students = ref<StudentListItem[]>([])
 const recentPapers = ref<PaperItem[]>([])
 const studentTotal = ref(0)
 const page = ref(1)
-const pageSize = 10
+const pageSize = 20
 const keyword = ref('')
 const loading = ref(true)
 const loadingStudents = ref(false)

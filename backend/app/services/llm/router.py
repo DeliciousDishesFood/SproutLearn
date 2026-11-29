@@ -52,6 +52,7 @@ class ModelRouter:
             self._circuits = _SHARED_CIRCUITS
         else:
             self._circuits = {provider.name: CircuitState() for provider in self.providers}
+        self.last_stream_degraded = False
 
     def _audit(self, from_name: str | None, to_name: str | None, reason: str, attempt: int) -> None:
         event = {
@@ -140,6 +141,59 @@ class ModelRouter:
                 previous = name
 
         raise AllProvidersFailed(errors or audit)
+
+
+
+    def chat_stream(self, messages: list[dict[str, str]], **kwargs: Any):
+        """同步流式透传；失败且未产出时切换 provider。"""
+        if not self.providers:
+            raise AllProvidersFailed([])
+        self.last_stream_degraded = False
+        previous: str | None = "start"
+        degraded = False
+        errors: list[dict[str, Any]] = []
+        for index, provider in enumerate(self.providers, start=1):
+            name = provider.name
+            if not provider.available():
+                self._audit(previous, name, "no_api_key", index)
+                errors.append({"provider": name, "reason": "no_api_key", "attempt": index})
+                degraded = True
+                previous = name
+                continue
+            if self.breaker_open(name):
+                self._audit(previous, name, "circuit_open", index)
+                errors.append({"provider": name, "reason": "circuit_open", "attempt": index})
+                degraded = True
+                previous = name
+                continue
+            yielded = False
+            try:
+                for chunk in provider.chat_stream(messages, **kwargs):
+                    yielded = True
+                    yield chunk
+                self._record_success(name)
+                self.last_stream_degraded = degraded or index > 1
+                return
+            except LLMError as exc:
+                self._record_failure(name)
+                next_name = self.providers[index].name if index < len(self.providers) else None
+                self._audit(name, next_name, exc.category, index)
+                errors.append({"provider": name, "reason": exc.category, "attempt": index})
+                if yielded:
+                    raise
+                degraded = True
+                previous = name
+            except Exception as exc:  # noqa: BLE001
+                self._record_failure(name)
+                next_name = self.providers[index].name if index < len(self.providers) else None
+                self._audit(name, next_name, LLMError.SERVER_ERROR, index)
+                errors.append({"provider": name, "reason": LLMError.SERVER_ERROR, "attempt": index})
+                logger.warning("llm_stream_provider_unexpected provider={} error={}", name, type(exc).__name__)
+                if yielded:
+                    raise
+                degraded = True
+                previous = name
+        raise AllProvidersFailed(errors)
 
 
 def build_router(settings: Settings | None = None) -> ModelRouter:

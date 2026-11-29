@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// 思考折叠条：只展示服务端 thinking.text 编排摘要，默认收起（PRD §4.7）。
-import { ref, watch } from 'vue'
+// 思考折叠条：展示服务端 thinking.text 编排摘要 + 工具卡；有正文后自动折叠为一行（任务包 32 C 段）。
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, Sparkles } from 'lucide-vue-next'
 import type { AssistantThinkingPayload } from '@/api/assistant'
 
@@ -20,12 +20,17 @@ watch(
   { immediate: true },
 )
 
-// 首个 delta 到达后自动收起。
+// 首个 delta 到达后自动收起；done 之后保持收起，不闪烁。
 watch(
   () => props.hasContent,
   (value) => {
     if (value) open.value = false
   },
+)
+
+// 折叠态文案：进行中「思考过程（N 步）」→ 出正文后「已完成 N 步思考」。
+const label = computed(() =>
+  props.hasContent ? `已完成 ${props.steps.length} 步思考` : `思考过程（${props.steps.length} 步）`,
 )
 </script>
 
@@ -33,11 +38,12 @@ watch(
   <section class="thinking">
     <button type="button" class="thinking__head" :aria-expanded="open" @click="open = !open">
       <Sparkles :size="13" aria-hidden="true" />
-      <span>思考过程（{{ steps.length }} 步）</span>
+      <span>{{ label }}</span>
       <ChevronDown :size="13" class="thinking__chevron" :class="{ 'is-open': open }" aria-hidden="true" />
     </button>
     <div v-show="open" class="thinking__body">
       <p v-for="step in steps.slice(0, 3)" :key="step.step">{{ step.text }}</p>
+      <slot />
     </div>
   </section>
 </template>
@@ -92,6 +98,10 @@ watch(
 
 .thinking__body p + p {
   margin-top: 2px;
+}
+
+.thinking__body :deep(.tool) {
+  margin-top: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {
