@@ -122,6 +122,10 @@ async function load(reset = true): Promise<void> {
 function setFilter(next: 'all' | 'unread'): void {
   if (filter.value === next) return
   filter.value = next
+  // 两个筛选的内容高度不同，切换时统一回到页面顶部，避免停在旧位置。
+  const scroller = document.querySelector<HTMLElement>('.main')
+  if (scroller) scroller.scrollTo({ top: 0 })
+  else window.scrollTo({ top: 0 })
   void load()
 }
 
