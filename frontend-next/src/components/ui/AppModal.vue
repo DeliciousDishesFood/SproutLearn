@@ -20,6 +20,7 @@ const uid = useId()
 const titleId = `${uid}-title`
 const descId = `${uid}-desc`
 const panel = ref<HTMLElement | null>(null)
+const body = ref<HTMLElement | null>(null)
 let previousFocus: HTMLElement | null = null
 let previousOverflow = ''
 
@@ -91,6 +92,7 @@ watch(open, async (value) => {
     document.addEventListener('keydown', onDocumentKeydown)
     lockScroll()
     await nextTick()
+    if (body.value) body.value.scrollTop = 0
     focusFirst()
   } else {
     document.removeEventListener('keydown', onDocumentKeydown)
@@ -134,7 +136,7 @@ onBeforeUnmount(() => {
             </button>
           </header>
 
-          <div class="ui-modal__body">
+          <div ref="body" class="ui-modal__body">
             <slot />
           </div>
 

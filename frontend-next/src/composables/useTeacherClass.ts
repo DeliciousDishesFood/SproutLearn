@@ -21,8 +21,17 @@ export function teacherErrorMessage(cause: unknown, fallback: string): string {
       return '题库里还有题目，先清空题目再删除题库'
     case 40913:
       return '题库名称重复，换一个名称再试'
+    case 42203:
+      return '导入内容有格式错误，请按提示修正后再试'
+    case 41501:
+      return '不支持这种文件格式，请改用 .txt / .md / .csv'
+    case 41301:
+    case 41302:
+      return '文件太大，请拆分后分批导入'
     case 42901:
       return '操作太频繁，请稍后再试'
+    case 50301:
+      return 'AI 识别暂不可用，请稍后重试或先用模板预览'
     case 40001:
       return cause instanceof Error && cause.message ? cause.message : '提交内容不合法'
     case -1:

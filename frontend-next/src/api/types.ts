@@ -435,6 +435,56 @@ export interface QuestionUpdatePayload {
   difficulty?: Difficulty | null
 }
 
+/** 导入预览返回的一行；answer/options 形态不统一，渲染必须走 formatAnswer。 */
+export interface ImportPreviewRow {
+  type?: string | null
+  stem?: string | null
+  options?: QuestionOption[] | null
+  answer?: unknown
+  analysis?: string | null
+  knowledge_tag?: string | null
+  difficulty?: string | null
+  status?: string | null
+  [key: string]: unknown
+}
+
+export interface ImportRowError {
+  row?: number
+  index?: number
+  column?: string
+  message: string
+}
+
+export interface ImportPreviewResult {
+  token: string
+  total: number
+  valid_count: number
+  error_count: number
+  errors: ImportRowError[]
+  preview: ImportPreviewRow[]
+  rows?: ImportPreviewRow[]
+  stats?: { total?: number; valid?: number; invalid?: number }
+  bank_id?: number | null
+  bank_name?: string | null
+  suggested_bank_name?: string | null
+  mapping?: Record<string, string>
+  mapping_meta?: Record<string, unknown>
+  unmapped_columns?: string[]
+  mode?: string
+  engine?: string
+  model?: string | null
+  degraded?: boolean
+  warnings?: string[]
+  source_name?: string
+  source_chars?: number
+  truncated?: boolean
+}
+
+export interface ImportCommitResult {
+  inserted: number
+  question_ids: number[]
+}
+
 /* ---------- 知识库 ---------- */
 
 /** status: 1 解析中 / 2 可用 / 3 解析失败。 */

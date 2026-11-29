@@ -1,0 +1,6 @@
+type,stem,optionA,optionB,optionC,optionD,optionE,optionF,answer,analysis,knowledge_tag,difficulty
+single,TCP 三次握手的第一步是？,客户端发送 SYN,服务端发送 SYN-ACK,客户端发送 ACK,服务端发送 FIN,,,A,客户端先发 SYN 进入 SYN-SENT。,TCP 三次握手,easy
+judge,UDP 提供可靠传输与重传机制。,,,,,,,错误,UDP 不保证可靠，也不做重传。,UDP,easy
+multiple,下列哪些属于传输层协议？,TCP,UDP,IP,HTTP,,,"A,B",TCP 与 UDP 位于传输层，IP 在网络层，HTTP 是应用层协议。,传输层,medium
+blank,HTTP 状态码 404 表示 ____。,,,,,,,资源未找到,404 Not Found 表示请求的资源不存在。,HTTP,easy
+single,OSI 七层模型中，负责端到端可靠传输的是哪一层？,网络层,传输层,会话层,数据链路层,,,B,传输层负责端到端可靠传输，TCP 是其代表协议。,OSI,medium
