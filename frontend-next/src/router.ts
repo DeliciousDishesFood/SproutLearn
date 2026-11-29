@@ -50,7 +50,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/account/change-password',
     name: 'change-password',
-    component: placeholder,
+    component: () => import('@/views/ChangePasswordView.vue'),
     meta: { title: '修改密码', bare: true },
   },
   {
