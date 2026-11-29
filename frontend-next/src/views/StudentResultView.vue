@@ -5,9 +5,11 @@ import Icon from '@/components/Icon.vue'
 import { attemptsApi } from '@/api'
 import type { AnswerResultRow, AttemptResult } from '@/api/types'
 import {
+  answerKeys,
   difficultyLabel,
   formatAnswer,
   formatDateTime,
+  optionState,
   paperKindLabel,
   questionTypeLabel,
   rateOf,
@@ -72,19 +74,12 @@ async function load(): Promise<void> {
   }
 }
 
-function answerKeys(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean)
-  if (value === null || value === undefined || value === '') return []
-  return [String(value)]
-}
-
 function optionClass(row: AnswerResultRow, key: string): Record<string, boolean> {
-  const standard = answerKeys(row.standard_answer)
-  const picked = answerKeys(row.raw_answer)
+  const state = optionState(row.standard_answer, row.raw_answer, key)
   return {
-    'is-correct': standard.includes(key),
-    'is-picked': picked.includes(key),
-    'is-wrong': picked.includes(key) && !standard.includes(key),
+    'is-correct': state.correct,
+    'is-picked': state.picked,
+    'is-wrong': state.wrong,
   }
 }
 

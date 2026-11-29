@@ -8,6 +8,7 @@ import type { ClassDetail, PaperDetail, PaperQuestionItem } from '@/api/types'
 import { toast } from '@/composables/useToast'
 import { uiStore } from '@/stores/ui'
 import {
+  answerKeys,
   difficultyLabel,
   dueText,
   formatAnswer,
@@ -125,15 +126,9 @@ function scoreText(value?: number | null): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
 }
 
-function answerSet(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((item) => String(item))
-  if (value === null || value === undefined) return []
-  return [String(value)]
-}
-
 function isRight(question: PaperQuestionItem, key: string): boolean {
   if (question.type === 'judge') return false
-  return answerSet(question.answer).includes(key)
+  return answerKeys(question.answer).includes(key)
 }
 
 function answerText(question: PaperQuestionItem): string {

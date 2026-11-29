@@ -18,9 +18,11 @@ import {
   formatAnswer,
   formatDateTime,
   isAnswered,
+  optionState,
   paperKindLabel,
   questionTypeLabel,
   rateOf,
+  sameAnswer,
 } from '@/lib/format'
 
 const route = useRoute()
@@ -118,26 +120,17 @@ function scoreText(value?: number | null): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
 }
 
-function answerKeys(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean)
-  if (value === null || value === undefined || value === '') return []
-  return [String(value)]
-}
-
 function optionClass(row: AnswerResultRow, key: string): Record<string, boolean> {
-  const standard = answerKeys(row.standard_answer)
-  const picked = answerKeys(row.raw_answer)
+  const state = optionState(row.standard_answer, row.raw_answer, key)
   return {
-    'is-correct': standard.includes(key),
-    'is-picked': picked.includes(key),
-    'is-wrong': picked.includes(key) && !standard.includes(key),
+    'is-correct': state.correct,
+    'is-picked': state.picked,
+    'is-wrong': state.wrong,
   }
 }
 
-function sameAnswer(row: AnswerResultRow): boolean {
-  const standard = [...answerKeys(row.standard_answer)].sort()
-  const picked = [...answerKeys(row.raw_answer)].sort()
-  return standard.length === picked.length && standard.every((item, index) => item === picked[index])
+function answersMatch(row: AnswerResultRow): boolean {
+  return sameAnswer(row.standard_answer, row.raw_answer)
 }
 
 function isPartial(row: AnswerResultRow): boolean {
@@ -389,7 +382,7 @@ onMounted(() => {
           <div class="answer-compare">
             <div class="answer-compare__col">
               <span class="answer-compare__label">学生答案</span>
-              <b :class="{ 'is-empty': !isAnswered(row.raw_answer), 'is-wrong': row.is_correct === false && isAnswered(row.raw_answer) && !sameAnswer(row) }">
+              <b :class="{ 'is-empty': !isAnswered(row.raw_answer), 'is-wrong': row.is_correct === false && isAnswered(row.raw_answer) && !answersMatch(row) }">
                 {{ formatAnswer(row.raw_answer, row.type) }}
               </b>
             </div>

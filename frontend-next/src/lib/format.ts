@@ -174,3 +174,32 @@ export function isAnswered(value: unknown): boolean {
   if (typeof value === 'string') return value.trim() !== ''
   return value !== null && value !== undefined
 }
+
+/** 把标准答案 / 学生答案统一成可比较的字符串键数组。 */
+export function answerKeys(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean)
+  if (value === null || value === undefined || value === '') return []
+  return [String(value)]
+}
+
+/** 多选无序比较；判断、填空、单选同样适用。 */
+export function sameAnswer(left: unknown, right: unknown): boolean {
+  const a = [...answerKeys(left)].sort()
+  const b = [...answerKeys(right)].sort()
+  return a.length === b.length && a.every((item, index) => item === b[index])
+}
+
+export interface AnswerOptionState {
+  /** 该选项是标准答案。 */
+  correct: boolean
+  /** 学生选中了该选项。 */
+  picked: boolean
+  /** 学生选中但不是标准答案。 */
+  wrong: boolean
+}
+
+export function optionState(standard: unknown, picked: unknown, key: string): AnswerOptionState {
+  const correct = answerKeys(standard).includes(key)
+  const chosen = answerKeys(picked).includes(key)
+  return { correct, picked: chosen, wrong: chosen && !correct }
+}
