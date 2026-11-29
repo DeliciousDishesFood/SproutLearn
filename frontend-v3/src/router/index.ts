@@ -169,6 +169,13 @@ const router = createRouter({
           meta: { title: 'AI 待办' },
         },
         {
+          // M3：外部 AI 的 Key、调用留痕与接入指引。
+          path: 'ai-workbench',
+          name: 'teacher-ai-workbench',
+          component: () => import('@/views/teacher/AiWorkbenchView.vue'),
+          meta: { title: 'AI 工作台' },
+        },
+        {
           path: 'docs',
           name: 'teacher-docs',
           component: () => import('@/views/teacher/DocsView.vue'),

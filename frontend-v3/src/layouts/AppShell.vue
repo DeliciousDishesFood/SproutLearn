@@ -7,6 +7,7 @@ import {
   ClipboardList,
   FileText,
   GraduationCap,
+  KeyRound,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -99,6 +100,7 @@ const teacherManage = computed<NavItem[]>(() => [
     requiresClass: true,
   },
   { label: 'AI 待办', to: '/teacher/ai-drafts', icon: Sparkles, pendingDrafts: true },
+  { label: 'AI 工作台', to: '/teacher/ai-workbench', icon: KeyRound },
   { label: '消息', to: '/teacher/notifications', icon: Bell, unread: true },
   {
     label: '设置',
@@ -143,6 +145,7 @@ function isActive(item: NavItem): boolean {
   if (item.label === '试卷') return (path.includes('/papers') || name === 'student-papers') && !path.includes('/attempts')
   if (item.label === '批改') return path.includes('/review') || path.includes('/attempts') || name === 'teacher-review'
   if (item.label === 'AI 待办') return path.includes('/ai-drafts')
+  if (item.label === 'AI 工作台') return path.includes('/ai-workbench')
   if (item.label === '消息') return path.includes('/notifications')
   if (item.label === '设置') return /\/teacher\/classes\/\d+\/settings/.test(path)
   if (item.label === '账号') return path === '/teacher/settings'

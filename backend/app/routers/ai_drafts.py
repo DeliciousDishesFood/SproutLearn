@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,11 @@ from app.services import action_draft_service
 from app.utils.response import success
 
 router = APIRouter(prefix="/teacher/ai-drafts", tags=["ai-drafts"])
+
+
+class RejectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = Field(default=None, max_length=200)
 
 
 def _no_api_key(request: Request) -> None:
@@ -51,8 +57,8 @@ def confirm(
 @router.post("/{draft_id}/reject", dependencies=[Depends(_no_api_key)])
 def reject(
     draft_id: int,
-    request: Request,
+    payload: RejectRequest | None = None,
     current: CurrentUser = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
-    return success(action_draft_service.reject_draft(db, current, draft_id=draft_id))
+    return success(action_draft_service.reject_draft(db, current, draft_id=draft_id, reason=payload.reason if payload else None))

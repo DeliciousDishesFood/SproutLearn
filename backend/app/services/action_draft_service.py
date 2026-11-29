@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -224,14 +225,37 @@ def confirm_draft(db: Session, current: CurrentUser, *, draft_id: int) -> dict:
         raise AppException(ErrorCode.NOT_FOUND, "草稿不存在")
     if draft.teacher_id != current.user_id:
         raise AppException(ErrorCode.CLASS_FORBIDDEN, "无权访问该草稿")
-    if draft.status == "confirmed":
-        return {"already": True, "draft_id": draft.id, "status": "confirmed"}
-    if draft.status != "pending":
-        raise AppException(ErrorCode.ATTEMPT_SUBMITTED, "草稿状态不可确认")
-    if draft.expires_at < now_naive():
-        draft.status = "expired"
-        db.commit()
-        raise AppException(ErrorCode.ATTEMPT_SUBMITTED, "草稿已过期", http_status=409)
+    # 乐观锁：条件更新抢占 pending；未抢占到说明已确认/过期/并发
+    now = now_naive()
+    claimed = (
+        db.query(AiActionDraft)
+        .filter(
+            AiActionDraft.id == draft_id,
+            AiActionDraft.teacher_id == current.user_id,
+            AiActionDraft.status == "pending",
+            AiActionDraft.expires_at > now,
+        )
+        .update({"status": "confirming", "decided_at": now}, synchronize_session=False)
+    )
+    db.commit()
+    draft = db.get(AiActionDraft, draft_id)
+    if claimed == 0:
+        draft = db.get(AiActionDraft, draft_id)
+        if draft is not None and draft.status in ("confirming", "confirmed"):
+            return {"already": True, "draft_id": draft.id, "status": draft.status}
+        # 并发确认：等待抢占者完成，已 confirmed 则幂等返回 already
+        for _ in range(100):
+            db.rollback()
+            draft = db.get(AiActionDraft, draft_id)
+            if draft is not None and draft.status == "confirmed":
+                return {"already": True, "draft_id": draft.id, "status": "confirmed"}
+            if draft is None or draft.status != "confirming":
+                break
+            time.sleep(0.1)
+        if draft is not None and draft.status == "pending" and draft.expires_at <= now:
+            draft.status = "expired"
+            db.commit()
+        raise AppException(ErrorCode.ATTEMPT_SUBMITTED, "草稿已被确认、已过期或正在确认", http_status=409)
     data = draft.payload_json
     _owned_class(db, current.user_id, draft.class_id)
     try:
@@ -285,7 +309,7 @@ def confirm_draft(db: Session, current: CurrentUser, *, draft_id: int) -> dict:
         raise
 
 
-def reject_draft(db: Session, current: CurrentUser, *, draft_id: int) -> dict:
+def reject_draft(db: Session, current: CurrentUser, *, draft_id: int, reason: str | None = None) -> dict:
     draft = db.get(AiActionDraft, draft_id)
     if draft is None:
         raise AppException(ErrorCode.NOT_FOUND, "草稿不存在")
@@ -295,6 +319,8 @@ def reject_draft(db: Session, current: CurrentUser, *, draft_id: int) -> dict:
         raise AppException(ErrorCode.ATTEMPT_SUBMITTED, "草稿状态不可拒绝")
     draft.status = "rejected"
     draft.decided_at = now_naive()
+    if reason:
+        draft.error_message = reason[:200]
     db.commit()
     return {"draft_id": draft.id, "status": "rejected"}
 

@@ -147,6 +147,8 @@ def _tool_call(db, key, args: dict[str, Any], class_id: int | None, request_id: 
                 raise AppException(ErrorCode.MCP_DEPENDENCY_UNAVAILABLE, "多班 Key 必须显式 class_id")
             else:
                 raise AppException(ErrorCode.MCP_SUBJECT_PARAM_FORBIDDEN, "scope 为空")
+        if str(args.get("_tool")).startswith("draft_") and class_id not in key.draft_class_ids:
+            raise AppException(ErrorCode.ROLE_FORBIDDEN, "该 Key 无起草稿权限")
         klass = db.get(Class, class_id)
         if klass is None:
             raise AppException(ErrorCode.CLASS_FORBIDDEN, "无权访问该班级资源")

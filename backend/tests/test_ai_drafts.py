@@ -38,6 +38,9 @@ def test_import_draft_confirm_executes_once(client, teacher, klass):
         assert after_confirm == before + 1
         draft = db.get(AiActionDraft, result["draft_id"])
         assert draft.status == "confirmed"
+        again = action_draft_service.confirm_draft(db, _current(teacher, klass), draft_id=result["draft_id"])
+        assert again["already"] is True
+        assert db.query(Question).filter(Question.class_id == klass["id"]).count() == before + 1
         audit = db.query(AiToolCallLog).filter(AiToolCallLog.tool_name == "confirm:import_questions").first()
         assert audit is not None and audit.confirm_result == "confirmed"
 
@@ -50,8 +53,12 @@ def test_draft_reject_and_expiry(client, teacher, klass):
                 {"type": "judge", "stem": "拒绝草稿题", "answer": True, "score": 5}
             ]},
         )
-        action_draft_service.reject_draft(db, _current(teacher, klass), draft_id=result["draft_id"])
-        assert db.get(AiActionDraft, result["draft_id"]).status == "rejected"
+        action_draft_service.reject_draft(
+            db, _current(teacher, klass), draft_id=result["draft_id"], reason="演示不需要"
+        )
+        rejected = db.get(AiActionDraft, result["draft_id"])
+        assert rejected.status == "rejected"
+        assert rejected.error_message == "演示不需要"
         expired = action_draft_service.create_import_questions(
             db, teacher["user"]["id"], api_key_id=None, source="floating",
             payload={"class_id": klass["id"], "questions": [

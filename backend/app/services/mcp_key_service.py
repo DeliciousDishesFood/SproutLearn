@@ -25,6 +25,7 @@ class KeyContext:
     owner_id: int
     scopes: tuple[str, ...]
     class_ids: tuple[int, ...]
+    draft_class_ids: tuple[int, ...] = ()
 
 
 def _hash_secret(secret: str) -> str:
@@ -34,14 +35,19 @@ def _hash_secret(secret: str) -> str:
     return hmac.new(pepper.encode("utf-8"), secret.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _parse_classes(scopes: list[str]) -> tuple[int, ...]:
+def _parse_classes(scopes: list[str]) -> tuple[tuple[int, ...], tuple[int, ...]]:
     result: set[int] = set()
+    draft: set[int] = set()
     for scope in scopes:
         if scope.startswith("class:"):
+            parts = scope.split(":")
             try:
-                result.add(int(scope.split(":", 1)[1]))
-            except ValueError:
+                cid = int(parts[1])
+            except (ValueError, IndexError):
                 continue
+            result.add(cid)
+            if len(parts) >= 3 and parts[2] == "draft":
+                draft.add(cid)
         if scope.startswith("classes:["):
             raw = scope[len("classes:[") :].rstrip("]")
             for item in raw.split(","):
@@ -49,7 +55,7 @@ def _parse_classes(scopes: list[str]) -> tuple[int, ...]:
                     result.add(int(item.strip()))
                 except ValueError:
                     continue
-    return tuple(sorted(result))
+    return tuple(sorted(result)), tuple(sorted(draft))
 
 
 def issue_key(
@@ -126,12 +132,19 @@ def verify_key(db: Session, raw: str) -> KeyContext:
     else:
         raise AppException(ErrorCode.MCP_KEY_INVALID, "访问凭证无效")
     scopes = tuple(str(item) for item in (row.scopes or []))
+    class_ids, draft_ids = _parse_classes(list(scopes))
+    try:
+        row.last_used_at = now_naive()
+        db.commit()
+    except Exception:
+        db.rollback()
     return KeyContext(
         key_id=row.id,
         owner_role=row.owner_role,
         owner_id=row.owner_id,
         scopes=scopes,
-        class_ids=_parse_classes(list(scopes)),
+        class_ids=class_ids,
+        draft_class_ids=draft_ids,
     )
 
 
