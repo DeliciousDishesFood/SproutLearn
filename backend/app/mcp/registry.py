@@ -99,3 +99,18 @@ DRAFT_TOOLS = {
     },
 }
 TOOLS.update(DRAFT_TOOLS)
+
+
+TOOL_TITLES = {
+    "study_overview": "学习概览",
+    "wrong_questions": "错题摘要",
+    "papers": "作业列表",
+    "scores": "成绩汇总",
+    "knowledge_search": "知识库检索",
+    "class_overview": "班级概览",
+    "draft_import_questions": "导入题目（草稿）",
+    "draft_create_paper": "组卷（草稿）",
+    "draft_publish_paper": "发布试卷（草稿）",
+}
+for _name, _spec in TOOLS.items():
+    _spec.setdefault("read_only", not _name.startswith("draft_"))

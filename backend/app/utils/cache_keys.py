@@ -14,6 +14,7 @@ ASSISTANT_DAILY = "ai:assistant:daily:{role}:{subject_id}:{date}"
 ASSISTANT_COOLDOWN = "ai:assistant:cooldown:{role}:{subject_id}"
 REPORT_HOUR = "ai:report:hour:{subject_id}:{hour}"
 QQ_GATEWAY_STATUS = "qq:gateway:status"
+MCP_PUBLIC_TOOLS = "rate:mcp:public:{ip}"
 QQ_BIND_CODE = "qq:bind:code:{code}"
 QQ_BIND_STUDENT = "qq:bind:student:{student_id}"
 QQ_BIND_ATTEMPT = "qq:bind:attempt:{openid}"
@@ -202,3 +203,7 @@ def assistant_cooldown_key(role: str, subject_id: int) -> str:
 
 def report_hour_key(subject_id: int, hour: str) -> str:
     return REPORT_HOUR.format(subject_id=subject_id, hour=hour)
+
+
+def mcp_public_tools_key(ip: str) -> str:
+    return MCP_PUBLIC_TOOLS.format(ip=ip)

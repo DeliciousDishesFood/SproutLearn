@@ -20,6 +20,7 @@ import { classesApi } from '@/api/classes'
 import { isApiError, toUserMessage } from '@/api/client'
 import { ERROR_CODE } from '@/utils/constants'
 import { formatDate, formatDateTime } from '@/utils/format'
+import { CONNECT_DOC_URL, buildConnectPrompt } from '@/utils/connectPrompt'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
@@ -305,6 +306,17 @@ async function copyText(value: string, label: string): Promise<void> {
   }
 }
 
+/** 与 connect.html 顶部按钮同源：提示词只含 host 与占位符，不含真实 Key。 */
+async function copyConnectPrompt(): Promise<void> {
+  const host = typeof window === 'undefined' ? 'localhost' : window.location.hostname
+  try {
+    await navigator.clipboard.writeText(buildConnectPrompt(host))
+    toast.success('提示词已复制')
+  } catch {
+    toast.error('复制失败，请手动选择文本')
+  }
+}
+
 function closePlaintext(): void {
   plaintext.value = null
   if (guideOpen.value && toolsKey.value) void loadTools()
@@ -444,6 +456,12 @@ onMounted(async () => {
     </header>
 
     <div v-if="guideOpen" class="ai-stack">
+      <div class="ai-guide__open">
+        <a class="btn btn--sm" :href="CONNECT_DOC_URL" target="_blank" rel="noopener">
+          打开完整文档 ↗
+        </a>
+        <span class="small tertiary">含客户端配置、权限说明与常见问题，也可下载 Markdown 给 Agent。</span>
+      </div>
       <div class="ai-guide__row">
         <span class="ai-guide__label">MCP 地址</span>
         <code class="ai-guide__value">{{ MCP_PUBLIC_URL }}</code>
@@ -569,6 +587,8 @@ onMounted(async () => {
       </p>
     </div>
     <template #footer>
+      <BaseButton size="sm" @click="copyConnectPrompt">复制接入提示词</BaseButton>
+      <a class="btn btn--sm" :href="CONNECT_DOC_URL" target="_blank" rel="noopener">打开文档 ↗</a>
       <BaseButton variant="primary" @click="closePlaintext">我已保存，关闭后不再显示</BaseButton>
     </template>
   </BaseModal>
@@ -799,6 +819,13 @@ onMounted(async () => {
 }
 
 .ai-guide__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ai-guide__open {
   display: flex;
   align-items: center;
   flex-wrap: wrap;

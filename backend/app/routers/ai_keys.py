@@ -127,6 +127,8 @@ def logs(
             "error_code": row.error_code,
             "confirm_result": row.confirm_result,
             "degraded": bool(row.degraded),
+            "elapsed_ms": row.elapsed_ms,
+            "scope_snapshot": row.scope_snapshot,
             "created_at": row.created_at.isoformat() + "Z",
         }
         for row in rows

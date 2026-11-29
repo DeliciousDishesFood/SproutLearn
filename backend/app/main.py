@@ -17,7 +17,7 @@ from app.exceptions import AppException, ErrorCode
 from app.logging_config import setup_logging
 from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.request_log import RequestLogMiddleware
-from app.routers import ai_drafts, ai_keys, assistant, attempts, auth, banks, binding, bot, classes, enrollments, health, knowledge, notifications, papers, questions, report, workbench
+from app.routers import ai_drafts, ai_keys, assistant, attempts, auth, banks, binding, bot, classes, enrollments, health, knowledge, notifications, papers, public_mcp, questions, report, workbench
 from app.services.llm.registry import validate_chain
 from app.utils.response import fail
 
@@ -65,6 +65,7 @@ def create_app() -> FastAPI:
     application.include_router(report.router, prefix="/api/v1")
     application.include_router(ai_drafts.router, prefix="/api/v1")
     application.include_router(ai_keys.router, prefix="/api/v1")
+    application.include_router(public_mcp.router, prefix="/api/v1")
     application.include_router(classes.router, prefix="/api/v1")
     application.include_router(enrollments.router, prefix="/api/v1")
     application.include_router(knowledge.router, prefix="/api/v1")
