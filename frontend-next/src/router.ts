@@ -56,7 +56,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/account/bind-email',
     name: 'bind-email',
-    component: placeholder,
+    component: () => import('@/views/BindEmailView.vue'),
     meta: { title: '绑定邮箱', bare: true },
   },
   {
