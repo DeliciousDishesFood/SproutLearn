@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 工具调用卡：中文工具名 + 参数摘要 + 状态 + 耗时；不展示内部 ID 与英文工具名（PRD §4.6）。
 import { computed } from 'vue'
-import { ChevronDown, CircleCheck, Loader2, Lock, TriangleAlert, Wrench } from 'lucide-vue-next'
+import { ChevronDown, CircleCheck, Loader2, Lock, SearchX, TriangleAlert, Wrench } from 'lucide-vue-next'
 import type { AssistantToolState } from '@/stores/assistant'
 import { ASSISTANT_ERROR_TEXT, ASSISTANT_TOOL_LABEL } from '@/utils/constants'
 import { useAssistantStore } from '@/stores/assistant'
@@ -19,8 +19,13 @@ const label = computed(() => ASSISTANT_TOOL_LABEL[props.tool.toolName] ?? '查�
 const timedOut = computed(
   () => props.tool.status === 'error' && (props.tool.summary ?? '').includes('超时'),
 )
+/** 知识库检索返回 denied：是「查不到」而不是权限问题，文案不吓人、给替代路径。 */
+const knowledgeMissed = computed(
+  () => props.tool.toolName === 'knowledge_search' && props.tool.status === 'denied',
+)
 const statusText = computed(() => {
   if (timedOut.value) return ASSISTANT_ERROR_TEXT.TOOL_TIMEOUT
+  if (knowledgeMissed.value) return ASSISTANT_ERROR_TEXT.KNOWLEDGE_MISSED_STATUS
   switch (props.tool.status) {
     case 'running':
       return '查询中'
@@ -33,6 +38,7 @@ const statusText = computed(() => {
   }
 })
 const summary = computed(() => {
+  if (knowledgeMissed.value) return ASSISTANT_ERROR_TEXT.KNOWLEDGE_MISSED
   if (props.tool.summary) return props.tool.summary
   if (props.tool.status === 'denied') return ASSISTANT_ERROR_TEXT.TOOL_DENIED
   if (props.tool.status === 'error') return ASSISTANT_ERROR_TEXT.TOOL_UNAVAILABLE
@@ -63,10 +69,11 @@ function toggle(): void {
 </script>
 
 <template>
-  <section class="tool" :class="[`tool--${tool.status}`, { 'tool--timeout': timedOut }]">
+  <section class="tool" :class="[`tool--${tool.status}`, { 'tool--timeout': timedOut, 'tool--missed': knowledgeMissed }]">
     <button type="button" class="tool__head" :aria-expanded="tool.expanded === true" @click="toggle">
       <span class="tool__icon" aria-hidden="true">
         <Loader2 v-if="tool.status === 'running'" :size="14" class="tool__spin" />
+        <SearchX v-else-if="knowledgeMissed" :size="14" />
         <CircleCheck v-else-if="tool.status === 'ok'" :size="14" />
         <Lock v-else-if="tool.status === 'denied'" :size="14" />
         <TriangleAlert v-else-if="tool.status === 'error'" :size="14" />
@@ -154,6 +161,16 @@ function toggle(): void {
 .tool--timeout .tool__chip {
   background: var(--amber-soft);
   color: var(--amber);
+}
+
+/* 「暂时查不到」是中性结果，不用拒绝态的红色。 */
+.tool--missed .tool__icon,
+.tool--missed .tool__chip {
+  color: var(--amber);
+}
+
+.tool--missed .tool__chip {
+  background: var(--amber-soft);
 }
 
 .tool__note {

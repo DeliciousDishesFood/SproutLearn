@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // 消息列表：空态快捷问题、自动滚底（上滚后不强制拉回）、朗读节流。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ArrowDown } from 'lucide-vue-next'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAssistantStore } from '@/stores/assistant'
 import AssistantMessage from './AssistantMessage.vue'
 
 const auth = useAuthStore()
 const store = useAssistantStore()
+const router = useRouter()
 
 const listRef = ref<HTMLElement | null>(null)
 const atBottom = ref(true)
@@ -21,17 +24,37 @@ const noClass = computed(() => store.classId === null)
 
 const quickQuestions = computed(() =>
   auth.isTeacher
-    ? ['本班最近学情如何？', '哪些知识点错得最多？', '这次考试班级成绩如何？', '在知识库里找…']
+    ? [
+        '本班最近学情如何？',
+        '哪些知识点错得最多？',
+        '这次考试班级成绩如何？',
+        '怎么创建一门课程？',
+        '怎么给学生布置作业？',
+        '在知识库里找…',
+      ]
     : ['我最近学得怎么样？', '我有哪些错题？', '这周有什么作业？', '帮我讲讲这个知识点'],
 )
 
 const emptyText = computed(() =>
   auth.isTeacher
-    ? '我可以汇总本班学情、错题、作业、成绩，并从知识库检索；不会修改任何数据。'
+    ? '我可以汇总本班学情、错题、作业、成绩，也能回答平台怎么用；不会修改任何数据。'
     : '我是小芽，可以帮你查自己的学情、错题、作业、成绩，也能从课程资料里找答案。',
 )
 
-const lockedText = computed(() => (auth.isTeacher ? '先创建/选择班级' : '先加入课程'))
+/** 没有当前课程时只给「去选课」的出口，不在面板里放下拉。 */
+const noCourseText = computed(() =>
+  auth.isTeacher ? '先选择课程，我才能汇总这个班的情况。' : '先加入课程，我才能看到你的学习数据。',
+)
+
+const noCourseAction = computed(() => {
+  if (!auth.isTeacher) return '去选课'
+  return store.teacherClasses.length ? '去选择课程' : '去创建课程'
+})
+
+function goCourses(): void {
+  store.closePanel()
+  void router.push(auth.isTeacher ? '/teacher/classes' : '/student/courses')
+}
 
 function scrollToBottom(): void {
   const el = listRef.value
@@ -87,18 +110,24 @@ onBeforeUnmount(() => {
   <div class="list-wrap">
     <div ref="listRef" class="list" role="log" aria-live="off" @scroll.passive="onScroll">
       <div v-if="empty" class="empty">
-        <p class="empty__text">{{ noClass ? lockedText : emptyText }}</p>
-        <div v-if="!noClass" class="empty__chips">
-          <button
-            v-for="question in quickQuestions"
-            :key="question"
-            type="button"
-            class="quick"
-            @click="sendQuick(question)"
-          >
-            {{ question }}
-          </button>
-        </div>
+        <template v-if="noClass">
+          <p class="empty__text">{{ noCourseText }}</p>
+          <BaseButton variant="primary" size="sm" @click="goCourses">{{ noCourseAction }}</BaseButton>
+        </template>
+        <template v-else>
+          <p class="empty__text">{{ emptyText }}</p>
+          <div class="empty__chips">
+            <button
+              v-for="question in quickQuestions"
+              :key="question"
+              type="button"
+              class="quick"
+              @click="sendQuick(question)"
+            >
+              {{ question }}
+            </button>
+          </div>
+        </template>
       </div>
 
       <template v-else>
@@ -143,12 +172,14 @@ onBeforeUnmount(() => {
 .empty {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 14px;
   margin: auto 0;
   padding: 8px 0;
 }
 
 .empty__text {
+  align-self: stretch;
   margin: 0;
   color: var(--muted);
   font-size: 12.5px;
@@ -159,6 +190,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  align-self: stretch;
 }
 
 .quick {

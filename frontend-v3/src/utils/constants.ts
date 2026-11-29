@@ -86,6 +86,9 @@ export const ASSISTANT_ERROR_TEXT = {
   TOOL_DENIED: '该范围无权访问',
   TOOL_TIMEOUT: '超时',
   TOOL_TIMEOUT_HINT: '工具超时，本次回答可能不完整',
+  /** 知识库检索未命中/不可用：不冒充权限问题，直接给出替代建议（任务包 42 C 段）。 */
+  KNOWLEDGE_MISSED: '这个问题我暂时查不到，可以试试换个说法，或直接在课程资料里找',
+  KNOWLEDGE_MISSED_STATUS: '暂时查不到',
   TRUNCATED: '回答已达长度上限',
   DEGRADED: '本次回答使用了降级检索',
   STORAGE_DEGRADED: '本次会话不会保留',

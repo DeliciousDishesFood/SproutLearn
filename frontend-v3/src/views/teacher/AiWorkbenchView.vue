@@ -4,8 +4,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseCheckbox from '@/components/ui/BaseCheckbox.vue'
 import BaseField from '@/components/ui/BaseField.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import BaseRadioGroup from '@/components/ui/BaseRadioGroup.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -26,6 +28,12 @@ import { useToast } from '@/composables/useToast'
 const toast = useToast()
 
 type GrantLevel = 'none' | 'read' | 'draft'
+
+/** 勾选班级后默认「只读」，起草稿必须显式再选一次（任务包 39 C 段）。 */
+const GRANT_LEVELS: Array<{ label: string; value: GrantLevel }> = [
+  { label: '只读', value: 'read' },
+  { label: '只读 + 起草稿', value: 'draft' },
+]
 
 const keys = ref<AiKey[]>([])
 const loadingKeys = ref(true)
@@ -59,6 +67,7 @@ const acting = ref(false)
 const actionError = ref('')
 
 const guideOpen = ref(true)
+const promptCopied = ref(false)
 const tools = ref<AiTool[]>([])
 const toolsKey = ref('')
 const toolsLoading = ref(false)
@@ -86,11 +95,9 @@ const classNameById = computed(() => {
 const draftGrantCount = computed(
   () => Object.values(form.grants).filter((level) => level === 'draft').length,
 )
-const canCreate = computed(
-  () =>
-    form.label.trim().length > 0 &&
-    Object.values(form.grants).some((level) => level !== 'none'),
-)
+const canCreate = computed(() => form.label.trim().length > 0)
+/** 提交时未勾选任何班级的提示落在权限区，用来点亮自制控件的错误态。 */
+const grantInvalid = computed(() => createError.value.includes('班级'))
 
 function isActive(key: AiKey): boolean {
   if (key.status !== 1) return false
@@ -200,10 +207,13 @@ function openCreate(): void {
   createOpen.value = true
 }
 
-function toggleClass(classId: number, event: Event): void {
-  const checked = (event.target as HTMLInputElement).checked
-  // 勾选班级默认只给「只读」，起草稿必须显式再点一次。
+function setGrant(classId: number, checked: boolean): void {
   form.grants[classId] = checked ? 'read' : 'none'
+  if (checked && grantInvalid.value) createError.value = ''
+}
+
+function setGrantLevel(classId: number, value: string | number): void {
+  form.grants[classId] = value === 'draft' ? 'draft' : 'read'
 }
 
 async function submitCreate(): Promise<void> {
@@ -311,6 +321,7 @@ async function copyConnectPrompt(): Promise<void> {
   const host = typeof window === 'undefined' ? 'localhost' : window.location.hostname
   try {
     await navigator.clipboard.writeText(buildConnectPrompt(host))
+    promptCopied.value = true
     toast.success('提示词已复制')
   } catch {
     toast.error('复制失败，请手动选择文本')
@@ -456,52 +467,103 @@ onMounted(async () => {
     </header>
 
     <div v-if="guideOpen" class="ai-stack">
-      <div class="ai-guide__open">
-        <a class="btn btn--sm" :href="CONNECT_DOC_URL" target="_blank" rel="noopener">
-          打开完整文档 ↗
-        </a>
-        <span class="small tertiary">含客户端配置、权限说明与常见问题，也可下载 Markdown 给 Agent。</span>
-      </div>
-      <div class="ai-guide__row">
-        <span class="ai-guide__label">MCP 地址</span>
-        <code class="ai-guide__value">{{ MCP_PUBLIC_URL }}</code>
-        <BaseButton size="sm" @click="copyText(MCP_PUBLIC_URL, 'MCP 地址')">复制</BaseButton>
-      </div>
-      <div class="ai-guide__row">
-        <span class="ai-guide__label">请求头</span>
-        <code class="ai-guide__value">X-API-Key: sk_sl_…</code>
-        <BaseButton size="sm" @click="copyText('X-API-Key', '请求头名')">复制</BaseButton>
-      </div>
-
-      <pre class="ai-guide__code">{"jsonrpc":"2.0","id":1,"method":"tools/list"}</pre>
-
-      <div class="ai-guide__tools">
-        <div class="ai-guide__tools-head">
-          <span class="ai-guide__label">工具清单（来自 tools/list）</span>
-          <BaseButton size="sm" :loading="toolsLoading" @click="loadTools">拉取</BaseButton>
-        </div>
-        <input
-          v-model="toolsKey"
-          class="input"
-          type="password"
-          autocomplete="off"
-          placeholder="填入一个有效 Key 以拉取工具清单（仅本次会话使用，不保存）"
-          aria-label="用于拉取工具清单的 Key"
-        />
-        <p v-if="toolsError" class="form-error" role="alert">{{ toolsError }}</p>
-        <div v-if="tools.length" class="ai-tools">
-          <div v-for="tool in tools" :key="tool.name" class="ai-tool">
-            <div class="ai-tool__head">
-              <code>{{ tool.name }}</code>
-              <span>{{ tool.description }}</span>
-            </div>
-            <p class="small tertiary">参数：{{ toolParams(tool) }}</p>
+      <!-- 默认视图只讲老师三步，不出现端点/认证头等术语。 -->
+      <div class="ai-teacher">
+        <div class="ai-teacher__step">
+          <span class="ai-teacher__no">1</span>
+          <div class="ai-teacher__body">
+            <strong>创建 Key</strong>
+            <p>选择允许 AI 访问的班级；需要它帮你出题或组卷时，选「只读 + 起草稿」。</p>
+            <BaseButton size="sm" @click="openCreate">创建 Key</BaseButton>
           </div>
         </div>
-        <p v-else-if="!toolsError" class="small tertiary">
-          填入 Key 后点「拉取」；清单由 MCP 动态返回，前端不硬编码工具名。
-        </p>
+        <div class="ai-teacher__step">
+          <span class="ai-teacher__no">2</span>
+          <div class="ai-teacher__body">
+            <strong>复制提示词</strong>
+            <p>粘贴给 AI 之前，把 Key 填进提示词中的 <code>&lt;你的 Key&gt;</code> 处。</p>
+            <BaseButton variant="primary" @click="copyConnectPrompt">复制接入提示词</BaseButton>
+            <p v-if="promptCopied" class="ai-teacher__hint" role="status">
+              已复制。请把 Key 粘贴到提示词中的 &lt;你的 Key&gt; 处。
+            </p>
+          </div>
+        </div>
+        <div class="ai-teacher__step">
+          <span class="ai-teacher__no">3</span>
+          <div class="ai-teacher__body">
+            <strong>粘贴给你的 AI</strong>
+            <p>发到 Claude、Cursor、Cline 或任意 AI 对话框，问一句班级情况即可验证。</p>
+            <svg class="ai-teacher__art" viewBox="0 0 220 64" role="img" aria-label="把提示词粘贴到 AI 对话框">
+              <rect x="1" y="8" width="86" height="48" rx="8" fill="var(--lime-soft)" stroke="var(--lime-line)" />
+              <text x="44" y="30" text-anchor="middle" font-size="9" fill="#47690a">你的提示词</text>
+              <text x="44" y="44" text-anchor="middle" font-size="8" fill="#6b7280">含 Key 占位</text>
+              <path d="M92 32h26" stroke="#9aa1ac" stroke-width="1.4" stroke-dasharray="3 3" />
+              <path d="M120 32l-6-4v8z" fill="#9aa1ac" />
+              <rect x="124" y="8" width="94" height="48" rx="8" fill="#fff" stroke="var(--line)" />
+              <text x="171" y="30" text-anchor="middle" font-size="9" fill="#151a20">AI 对话框</text>
+              <text x="171" y="44" text-anchor="middle" font-size="8" fill="#6b7280">粘贴并发送</text>
+            </svg>
+          </div>
+        </div>
       </div>
+
+      <div class="ai-guide__open">
+        <a class="btn btn--sm" :href="CONNECT_DOC_URL + '#接入步骤'" target="_blank" rel="noopener">
+          打开完整文档 ↗
+        </a>
+        <span class="small tertiary">含图文教程、客户端配置与常见问题。</span>
+      </div>
+
+      <!-- 技术细节默认折叠。 -->
+      <details class="ai-tech">
+        <summary>我是技术人员 / 需要手动配置</summary>
+        <div class="ai-stack">
+          <div class="ai-guide__row">
+            <span class="ai-guide__label">MCP 地址</span>
+            <code class="ai-guide__value">{{ MCP_PUBLIC_URL }}</code>
+            <BaseButton size="sm" @click="copyText(MCP_PUBLIC_URL, 'MCP 地址')">复制</BaseButton>
+          </div>
+          <div class="ai-guide__row">
+            <span class="ai-guide__label">请求头</span>
+            <code class="ai-guide__value">X-API-Key: sk_sl_…</code>
+            <BaseButton size="sm" @click="copyText('X-API-Key', '请求头名')">复制</BaseButton>
+          </div>
+
+          <pre class="ai-guide__code">{"jsonrpc":"2.0","id":1,"method":"tools/list"}</pre>
+
+          <div class="ai-guide__tools">
+            <div class="ai-guide__tools-head">
+              <span class="ai-guide__label">工具清单（来自 tools/list）</span>
+              <BaseButton size="sm" :loading="toolsLoading" @click="loadTools">拉取</BaseButton>
+            </div>
+            <input
+              v-model="toolsKey"
+              class="input"
+              type="password"
+              autocomplete="off"
+              placeholder="填入一个有效 Key 以拉取工具清单（仅本次会话使用，不保存）"
+              aria-label="用于拉取工具清单的 Key"
+            />
+            <p v-if="toolsError" class="form-error" role="alert">{{ toolsError }}</p>
+            <div v-if="tools.length" class="ai-tools">
+              <div v-for="tool in tools" :key="tool.name" class="ai-tool">
+                <div class="ai-tool__head">
+                  <code>{{ tool.name }}</code>
+                  <span>{{ tool.description }}</span>
+                </div>
+                <p class="small tertiary">参数：{{ toolParams(tool) }}</p>
+              </div>
+            </div>
+            <p v-else-if="!toolsError" class="small tertiary">
+              填入 Key 后点「拉取」；清单由服务端动态返回。
+            </p>
+          </div>
+
+          <a :href="CONNECT_DOC_URL + '#客户端配置'" target="_blank" rel="noopener" class="small">
+            完整客户端配置（Claude Desktop / Cursor / Cline / curl）↗
+          </a>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -518,38 +580,27 @@ onMounted(async () => {
         <input v-model="form.label" class="input" type="text" maxlength="64" placeholder="Key 备注" />
       </BaseField>
 
-      <div class="ai-grants">
+      <div class="ai-grants" role="group" aria-label="班级权限">
         <p class="ai-grants__title">班级权限</p>
         <p v-if="classes.length === 0" class="small tertiary">暂无可授权班级</p>
         <div v-for="item in classes" :key="item.id" class="ai-grant">
-          <label class="ai-grant__pick">
-            <input
-              type="checkbox"
-              :checked="(form.grants[item.id] ?? 'none') !== 'none'"
-              @change="toggleClass(item.id, $event)"
-            />
+          <BaseCheckbox
+            :model-value="(form.grants[item.id] ?? 'none') !== 'none'"
+            :invalid="grantInvalid"
+            :aria-label="`授权 ${item.class_name}`"
+            @update:model-value="(checked) => setGrant(item.id, checked)"
+          >
             {{ item.class_name }}
-          </label>
-          <div class="ai-grant__level">
-            <label>
-              <input
-                v-model="form.grants[item.id]"
-                type="radio"
-                value="read"
-                :disabled="(form.grants[item.id] ?? 'none') === 'none'"
-              />
-              只读
-            </label>
-            <label>
-              <input
-                v-model="form.grants[item.id]"
-                type="radio"
-                value="draft"
-                :disabled="(form.grants[item.id] ?? 'none') === 'none'"
-              />
-              只读 + 起草稿
-            </label>
-          </div>
+          </BaseCheckbox>
+          <BaseRadioGroup
+            :model-value="form.grants[item.id] ?? 'none'"
+            :options="GRANT_LEVELS"
+            size="sm"
+            :aria-label="`${item.class_name} 的权限级别`"
+            :invalid="grantInvalid"
+            :disabled="(form.grants[item.id] ?? 'none') === 'none'"
+            @update:model-value="(value) => setGrantLevel(item.id, value)"
+          />
         </div>
         <p class="small tertiary">
           已选 {{ Object.values(form.grants).filter((level) => level !== 'none').length }} 个班级，其中
@@ -771,7 +822,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px 14px;
   padding: 9px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 10px;
@@ -779,25 +830,9 @@ onMounted(async () => {
   font-size: 12.5px;
 }
 
-.ai-grant__pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 130px;
+.ai-grant > .checkbox {
+  flex: 1 1 150px;
   font-weight: 500;
-}
-
-.ai-grant__level {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  color: var(--muted);
-}
-
-.ai-grant__level label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 
 .ai-secret {
@@ -830,6 +865,89 @@ onMounted(async () => {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+/* 老师三步走：默认视图，不承载技术字段。 */
+.ai-teacher {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-teacher__step {
+  display: flex;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+
+.ai-teacher__no {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--lime-wash);
+  color: var(--lime-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ai-teacher__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-teacher__body strong {
+  font-size: 13.5px;
+}
+
+.ai-teacher__body p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.ai-teacher__body > .btn {
+  align-self: flex-start;
+}
+
+.ai-teacher__hint {
+  color: var(--lime-text) !important;
+}
+
+.ai-teacher__art {
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+}
+
+.ai-tech {
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+
+.ai-tech > summary {
+  padding: 11px 13px;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ai-tech[open] > summary {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ai-tech .ai-stack {
+  padding: 12px 13px 14px;
 }
 
 .ai-guide__label {

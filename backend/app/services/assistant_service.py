@@ -88,6 +88,21 @@ def _catalog() -> str:
 
 
 RULE_INTENTS: tuple[tuple[str, str], ...] = (
+    ("怎么创建", "knowledge_search"),
+    ("如何创建", "knowledge_search"),
+    ("怎么建", "knowledge_search"),
+    ("使用指南", "knowledge_search"),
+    ("组卷", "knowledge_search"),
+    ("导入题目", "knowledge_search"),
+    ("机器人配置", "knowledge_search"),
+    ("绑定邮箱", "knowledge_search"),
+    ("忘记密码", "knowledge_search"),
+    ("导出学情", "knowledge_search"),
+    ("退步", "student_trend"),
+    ("趋势", "student_trend"),
+    ("薄弱", "class_weak_points"),
+    ("错误率", "class_weak_points"),
+    ("该补", "class_weak_points"),
     ("提交率", "class_overview"),
     ("达标率", "class_overview"),
     ("成绩", "scores"),
@@ -114,7 +129,7 @@ def rule_plan(ctx: AssistantContext) -> ToolPlan | None:
     for keyword, tool in RULE_INTENTS:
         if keyword not in text:
             continue
-        if tool in {"study_overview", "class_overview"} and ctx.current.role != "teacher":
+        if tool in {"study_overview", "class_overview", "class_weak_points"} and ctx.current.role != "teacher":
             continue
         args = {"query": text[:500]} if tool == "knowledge_search" else {}
         ctx.planner = f"rule:{tool}"

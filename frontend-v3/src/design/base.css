@@ -445,6 +445,19 @@ html {
   box-shadow: var(--focus);
 }
 
+.select__trigger:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.select.is-invalid .select__trigger {
+  border-color: var(--danger);
+}
+
+.select.is-invalid .select__trigger:focus-visible {
+  outline-color: var(--danger);
+}
+
 .select__trigger:disabled {
   background: var(--surface-sunken);
   color: var(--muted);
@@ -560,6 +573,17 @@ html {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* 移动端触摸目标：默认尺寸的下拉触发器不低于 44px（.select--sm 紧凑场景保留原高度）。 */
+@media (max-width: 640px) {
+  .select:not(.select--sm) .select__trigger {
+    min-height: 44px;
+  }
+
+  .select__option {
+    min-height: 44px;
   }
 }
 

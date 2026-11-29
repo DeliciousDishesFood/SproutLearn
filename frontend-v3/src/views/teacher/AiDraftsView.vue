@@ -6,6 +6,7 @@ import { Clock } from 'lucide-vue-next'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { aiDraftsApi, type AiDraft, type AiDraftStatus, type AiDraftType } from '@/api/aiDrafts'
@@ -38,6 +39,11 @@ const QUESTION_TYPE_LABEL: Record<string, string> = {
   judge: '判断',
   blank: '填空',
 }
+
+const FILTER_OPTIONS = [
+  { label: '待确认', value: 'pending' },
+  { label: '全部', value: 'all' },
+]
 
 const drafts = ref<AiDraft[]>([])
 const filter = ref<'pending' | 'all'>('pending')
@@ -223,27 +229,19 @@ onBeforeUnmount(() => {
     <section class="card">
       <header class="card__head">
         <h2>待办列表</h2>
-        <span class="card__meta">共 {{ drafts.length }} 条</span>
+        <span class="row row--wrap">
+          <span class="card__meta">共 {{ drafts.length }} 条</span>
+          <div class="ai-filter">
+            <BaseSelect
+              :model-value="filter"
+              :options="FILTER_OPTIONS"
+              size="sm"
+              aria-label="筛选待办"
+              @update:model-value="(value) => changeFilter(value === 'all' ? 'all' : 'pending')"
+            />
+          </div>
+        </span>
       </header>
-
-      <div class="chips">
-        <button
-          class="chip"
-          :class="{ 'is-active': filter === 'pending' }"
-          type="button"
-          @click="changeFilter('pending')"
-        >
-          待确认
-        </button>
-        <button
-          class="chip"
-          :class="{ 'is-active': filter === 'all' }"
-          type="button"
-          @click="changeFilter('all')"
-        >
-          全部
-        </button>
-      </div>
 
       <p v-if="loading" class="loading-line">正在读取 AI 待办…</p>
       <EmptyState
@@ -425,6 +423,10 @@ onBeforeUnmount(() => {
 /* 两栏在 860px 以下自动堆叠（.columns 全局规则）。 */
 .ai-page {
   align-items: start;
+}
+
+.ai-filter {
+  width: 132px;
 }
 
 .ai-list {

@@ -20,7 +20,7 @@ from app.models.student import Student
 from app.services.retrieval.service import SubjectScope, retrieve
 from app.utils.time import iso_utc
 
-TOOL_NAMES = ("study_overview", "wrong_questions", "papers", "scores", "knowledge_search", "class_overview")
+TOOL_NAMES = ("study_overview", "wrong_questions", "papers", "scores", "knowledge_search", "class_overview", "student_trend", "class_weak_points")
 
 
 class _Empty(BaseModel):
@@ -42,6 +42,18 @@ class PapersArgs(BaseModel):
 class WrongArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     paper_id: int | None = Field(default=None, ge=1)
+
+
+class StudentTrendArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    class_id: int | None = Field(default=None, ge=1)
+    student_id: int | None = Field(default=None, ge=1)
+
+
+class ClassWeakArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    class_id: int | None = Field(default=None, ge=1)
+    top_n: int = Field(default=5, ge=1, le=10)
 
 
 class KnowledgeArgs(BaseModel):
@@ -221,6 +233,106 @@ def knowledge_search(db: Session, ctx: ToolContext, args: KnowledgeArgs) -> Tool
     )
 
 
+def _trend_row(attempts):
+    rates = [
+        float(a.total_score or 0) / float(a.full_score) * 100
+        for a in attempts if a.full_score
+    ]
+    if len(rates) < 3:
+        return None
+    n = len(rates)
+    mean_x = (n - 1) / 2
+    mean_y = sum(rates) / n
+    denom = sum((i - mean_x) ** 2 for i in range(n)) or 1
+    slope = sum((i - mean_x) * (y - mean_y) for i, y in enumerate(rates)) / denom
+    return {
+        "attempts": n,
+        "first_rate": round(rates[0], 1),
+        "last_rate": round(rates[-1], 1),
+        "delta": round(rates[-1] - rates[0], 1),
+        "slope": round(slope, 2),
+    }
+
+
+def student_trend(db: Session, ctx: ToolContext, args: StudentTrendArgs) -> ToolOutcome:
+    from app.models.student import Student
+
+    target = ctx.scope.subject_id if ctx.scope.role == "student" else args.student_id
+    query = (
+        db.query(Attempt)
+        .filter(Attempt.class_id == ctx.class_id)
+        .order_by(Attempt.submitted_at.asc(), Attempt.id.asc())
+    )
+    if target is not None:
+        query = query.filter(Attempt.student_id == target)
+    rows = query.all()
+    grouped: dict[int, list] = {}
+    for attempt in rows:
+        grouped.setdefault(attempt.student_id, []).append(attempt)
+    students = {s.id: s.name for s in db.query(Student).filter(Student.id.in_(grouped)).all()}
+    result = []
+    for sid, attempts in grouped.items():
+        row = _trend_row(attempts)
+        if row is None:
+            continue
+        result.append({"student_id": sid, "name": students.get(sid, "学生"), **row})
+    result.sort(key=lambda item: item["delta"])
+    insufficient = len(result) == 0
+    return ToolOutcome(
+        "ok",
+        {
+            "class_id": ctx.class_id,
+            "student_id": target,
+            "insufficient_data": insufficient,
+            "declining_top3": result[:3],
+            "students": result,
+        },
+        f"趋势样本 {len(result)} 人" if not insufficient else "作答不足 3 次，无法计算趋势",
+    )
+
+
+def class_weak_points(db: Session, ctx: ToolContext, args: ClassWeakArgs) -> ToolOutcome:
+    from sqlalchemy import case, func
+
+    if ctx.scope.role != "teacher":
+        return ToolOutcome("denied", {}, "仅教师可查看班级薄弱点", error_code=40301)
+    rows = (
+        db.query(
+            Question.id,
+            Question.knowledge_tag,
+            func.count(AnswerRecord.id),
+            func.sum(case((AnswerRecord.is_correct == 0, 1), else_=0)),
+            func.count(func.distinct(Attempt.student_id)),
+        )
+        .join(AnswerRecord, AnswerRecord.question_id == Question.id)
+        .join(Attempt, Attempt.id == AnswerRecord.attempt_id)
+        .filter(Attempt.class_id == ctx.class_id)
+        .group_by(Question.id, Question.knowledge_tag)
+        .all()
+    )
+    points = []
+    for qid, tag, total, wrong, students in rows:
+        total = int(total or 0)
+        if total < 1:
+            continue
+        points.append(
+            {
+                "question_id": qid,
+                "knowledge_tag": tag,
+                "wrong_count": int(wrong or 0),
+                "total_count": total,
+                "error_rate": round(int(wrong or 0) / total * 100, 1),
+                "students": int(students or 0),
+            }
+        )
+    points.sort(key=lambda item: item["error_rate"], reverse=True)
+    return ToolOutcome(
+        "ok",
+        {"class_id": ctx.class_id, "top_n": args.top_n, "points": points[: args.top_n]},
+        f"错误率 Top {min(args.top_n, len(points))}",
+    )
+
+
 def class_overview(db: Session, ctx: ToolContext) -> ToolOutcome:
     if ctx.scope.role != "teacher":
         return ToolOutcome("denied", {}, "无权访问本班学情", error_code=40301)
@@ -244,6 +356,10 @@ def parse_arguments(name: str, args: dict[str, Any]) -> tuple[BaseModel, ToolOut
         return WrongArgs.model_validate(args), None
     if name == "knowledge_search":
         return KnowledgeArgs.model_validate(args), None
+    if name == "student_trend":
+        return StudentTrendArgs.model_validate(args), None
+    if name == "class_weak_points":
+        return ClassWeakArgs.model_validate(args), None
     return _Empty.model_validate(args), None
 
 
@@ -261,6 +377,10 @@ def execute(db: Session, ctx: ToolContext, name: str, args: dict[str, Any]) -> T
         return scores(db, ctx, parsed)  # type: ignore[arg-type]
     if name == "class_overview":
         return class_overview(db, ctx)
+    if name == "student_trend":
+        return student_trend(db, ctx, parsed)  # type: ignore[arg-type]
+    if name == "class_weak_points":
+        return class_weak_points(db, ctx, parsed)  # type: ignore[arg-type]
     if name == "knowledge_search":
         return knowledge_search(db, ctx, parsed)  # type: ignore[arg-type]
     return ToolOutcome("denied", {}, "无法执行该操作", error_code=43004)

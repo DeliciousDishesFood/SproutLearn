@@ -443,3 +443,36 @@ def test_class_overview_teacher_only(client, teacher, student, klass):
         student_scope = SubjectScope(role="student", subject_id=student["user"]["id"], class_ids=(klass["id"],), layer="personal")
         denied = class_overview(db, ToolContext(scope=student_scope, class_id=klass["id"], request_id="r"))
         assert denied.status == "denied" and denied.error_code == 40301
+
+
+def test_trend_and_weak_tools_insufficient_and_role(client, teacher, student, klass):
+    from app.services.assistant_tools import ClassWeakArgs, StudentTrendArgs, class_weak_points, student_trend, ToolContext
+    from app.services.retrieval.service import SubjectScope
+
+    with client.testing_session() as db:
+        tscope = SubjectScope(role="teacher", subject_id=teacher["user"]["id"], class_ids=(klass["id"],), layer="management")
+        tctx = ToolContext(scope=tscope, class_id=klass["id"], request_id="r")
+        trend = student_trend(db, tctx, StudentTrendArgs())
+        assert trend.status == "ok" and trend.data["insufficient_data"] is True
+        weak = class_weak_points(db, tctx, ClassWeakArgs())
+        assert weak.status == "ok" and "points" in weak.data
+        sscope = SubjectScope(role="student", subject_id=student["user"]["id"], class_ids=(klass["id"],), layer="personal")
+        sctx = ToolContext(scope=sscope, class_id=klass["id"], request_id="r")
+        denied = class_weak_points(db, sctx, ClassWeakArgs())
+        assert denied.status == "denied" and denied.error_code == 40301
+
+
+def test_trend_rule_intents():
+    from app.deps import CurrentUser
+    from app.services.retrieval.service import SubjectScope
+
+    def ctx(role, msg):
+        return assistant_service.AssistantContext(
+            request_id="r", conversation_id="c" * 36, message=msg, history=[],
+            current=CurrentUser(user_id=1, role=role, class_id=1, jti="t", exp=0),
+            scope=SubjectScope(role=role, subject_id=1, class_ids=(1,), layer="personal" if role == "student" else "management"),
+            class_id=1,
+        )
+    assert assistant_service.rule_plan(ctx("teacher", "谁退步了")).name == "student_trend"
+    assert assistant_service.rule_plan(ctx("teacher", "该补什么")).name == "class_weak_points"
+    assert assistant_service.rule_plan(ctx("student", "该补什么")) is None

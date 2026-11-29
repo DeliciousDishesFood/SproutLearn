@@ -8,10 +8,11 @@ import time
 import uuid
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from loguru import logger
 from sqlalchemy import text
 
@@ -263,6 +264,17 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="SproutLearn MCP Gateway", lifespan=lifespan)
+_STATIC = Path(__file__).parent / "static"
+
+
+@app.get("/connect.md")
+def connect_md():
+    return FileResponse(_STATIC / "connect.md", media_type="text/markdown; charset=utf-8")
+
+
+@app.get("/connect.html")
+def connect_html():
+    return FileResponse(_STATIC / "connect.html", media_type="text/html; charset=utf-8")
 
 
 @app.get("/mcp/health")

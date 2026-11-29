@@ -19,10 +19,20 @@ const props = withDefaults(
     size?: 'sm' | 'md'
     ariaLabel?: string
     id?: string
+    /** 校验失败态：红边 + aria-invalid，文案仍由调用方给出。 */
+    invalid?: boolean
     /** 触发器左侧语义图标（如题库用 Library）。 */
     icon?: Component
   }>(),
-  { placeholder: '请选择', disabled: false, size: 'md', ariaLabel: '', id: undefined, icon: undefined },
+  {
+    placeholder: '请选择',
+    disabled: false,
+    size: 'md',
+    ariaLabel: '',
+    id: undefined,
+    invalid: false,
+    icon: undefined,
+  },
 )
 
 const model = defineModel<any>({ default: null })
@@ -180,7 +190,10 @@ onBeforeUnmount(unbind)
 </script>
 
 <template>
-  <div class="select" :class="[`select--${size}`, { 'is-open': open, 'is-disabled': disabled }]">
+  <div
+    class="select"
+    :class="[`select--${size}`, { 'is-open': open, 'is-disabled': disabled, 'is-invalid': invalid }]"
+  >
     <button
       :id="id"
       ref="trigger"
@@ -191,6 +204,7 @@ onBeforeUnmount(unbind)
       :aria-expanded="open"
       :aria-controls="open ? listId : undefined"
       :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
+      :aria-invalid="invalid ? 'true' : undefined"
       aria-haspopup="listbox"
       @click="toggle"
       @keydown="onKeydown"

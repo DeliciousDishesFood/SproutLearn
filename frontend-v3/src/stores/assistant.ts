@@ -205,7 +205,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   )
   const className = computed(() => {
     if (auth.isTeacher) {
-      return teacherClasses.value.find((item) => item.id === teacherClassId.value)?.name ?? '未选择班级'
+      return teacherClasses.value.find((item) => item.id === teacherClassId.value)?.name ?? '未选择课程'
     }
     return studentCourseName.value || '当前课程'
   })
@@ -223,7 +223,8 @@ export const useAssistantStore = defineStore('assistant', () => {
     () => !busy.value && !sessionReadOnly.value && classId.value !== null && cooldown.value === 0 && !quotaExhausted.value,
   )
   const lockReason = computed(() => {
-    if (classId.value === null) return auth.isTeacher ? '先创建/选择班级' : '先加入课程'
+    // 面板内不放班级下拉：没有当前课程时只提示去选课，输入框禁用。
+    if (classId.value === null) return auth.isTeacher ? '先选择课程' : '先加入课程'
     if (sessionReadOnly.value) return '该会话属于另一课程，不能继续追问'
     if (quotaExhausted.value) return ASSISTANT_ERROR_TEXT.QUOTA_DAILY
     if (cooldown.value > 0) return `${cooldown.value} 秒后可再问`
@@ -481,12 +482,6 @@ export const useAssistantStore = defineStore('assistant', () => {
     degradedNotice.value = false
     draft.value = ''
     createSession()
-  }
-
-  function setTeacherClass(id: number): void {
-    if (id === teacherClassId.value) return
-    teacherClassId.value = id
-    handleClassChanged()
   }
 
   function trimMessages(session: AssistantSession): void {
@@ -791,7 +786,6 @@ export const useAssistantStore = defineStore('assistant', () => {
     deleteSession,
     clearAllSessions,
     clearActiveMessages,
-    setTeacherClass,
     refreshQuota,
     openPanel,
     closePanel,

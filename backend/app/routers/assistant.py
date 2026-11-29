@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 import threading
 import time
 import uuid
@@ -304,7 +305,9 @@ async def stream(
         return _fail(exc.code, exc.message, 403)
     if not _settings.ai_assistant_enabled:
         return _fail(ErrorCode.DEPENDENCY_UNAVAILABLE, "助手暂不可用，请稍后重试", 503)
-    class_id = int(scope.class_ids[0])
+    selected = current.class_id if current.class_id in scope.class_ids else scope.class_ids[0]
+    class_id = int(selected)
+    scope = replace(scope, class_ids=(class_id,))
     request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
     ctx = AssistantContext(
         request_id=request_id,

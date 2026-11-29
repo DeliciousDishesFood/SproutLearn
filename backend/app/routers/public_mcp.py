@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 
 from app.mcp.registry import TOOLS, TOOL_TITLES
@@ -12,6 +14,7 @@ from app.utils import cache_keys
 from app.utils.response import success
 
 router = APIRouter(prefix="/mcp", tags=["mcp-public"])
+_GUIDE = Path(__file__).resolve().parent.parent / "mcp" / "static" / "platform-guide.md"
 
 
 @router.get("/public-tools")

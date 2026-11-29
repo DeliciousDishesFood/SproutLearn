@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// 面板头部：标题、角色徽标、班级（学生只读/教师下拉）、历史/新建/最小化/关闭。
+// 面板头部：学生/教师同一套布局与字号，仅文案与角色标识（头像底色）不同。
+// 班级不再用下拉：始终作用于「当前课程」，切换跳课程页（任务包 42 B 段红线）。
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { History, Minus, SquarePen, X } from 'lucide-vue-next'
@@ -13,15 +14,11 @@ const router = useRouter()
 
 const title = computed(() => (auth.isTeacher ? 'AI 助教 · 班级助手' : '小芽 · 学习助手'))
 const panelLabel = computed(() => (auth.isTeacher ? 'AI 助教' : '小芽助手'))
-
-function onTeacherClass(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value)
-  if (Number.isFinite(value) && value > 0) store.setTeacherClass(value)
-}
+const courseText = computed(() => (store.classId === null ? '先选择课程' : `当前课程：${store.className}`))
 
 function goCourses(): void {
   store.closePanel()
-  void router.push('/student/courses')
+  void router.push(auth.isTeacher ? '/teacher/classes' : '/student/courses')
 }
 </script>
 
@@ -35,24 +32,21 @@ function goCourses(): void {
         <strong class="panel-head__title">{{ title }}</strong>
         <span class="panel-head__sub">
           <span class="panel-head__badge">{{ auth.isTeacher ? '教师' : '学生' }}</span>
-          <template v-if="auth.isTeacher">
-            <select
-              class="panel-head__select"
-              aria-label="选择班级"
-              :value="store.teacherClassId ?? ''"
-              :disabled="store.teacherClasses.length === 0"
-              @change="onTeacherClass"
-            >
-              <option v-if="store.teacherClasses.length === 0" value="">暂无可用班级</option>
-              <option v-for="item in store.teacherClasses" :key="item.id" :value="item.id">
-                {{ item.name }}
-              </option>
-            </select>
-          </template>
-          <template v-else>
-            <span class="panel-head__class">{{ store.className }}</span>
-            <button type="button" class="panel-head__link" @click="goCourses">切换课程</button>
-          </template>
+          <span
+            class="panel-head__class"
+            :class="{ 'is-empty': store.classId === null }"
+            :title="courseText"
+          >
+            {{ courseText }}
+          </span>
+          <button
+            v-if="store.classId !== null"
+            type="button"
+            class="panel-head__link"
+            @click="goCourses"
+          >
+            切换
+          </button>
         </span>
       </span>
     </div>
@@ -122,9 +116,11 @@ function goCourses(): void {
 }
 
 .panel-head__title {
+  overflow: hidden;
   font-size: 13.5px;
   font-weight: 650;
   color: var(--text);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -151,7 +147,11 @@ function goCourses(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 140px;
+  max-width: 150px;
+}
+
+.panel-head__class.is-empty {
+  color: var(--danger);
 }
 
 .panel-head__link {
@@ -167,16 +167,9 @@ function goCourses(): void {
   text-underline-offset: 2px;
 }
 
-.panel-head__select {
-  max-width: 150px;
-  height: 22px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 11px;
+.panel-head__link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .panel-head__actions {
