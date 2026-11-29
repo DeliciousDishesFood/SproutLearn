@@ -131,8 +131,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/student/docs',
     name: 'student-docs',
-    component: placeholder,
-    meta: student('文档中心'),
+    component: () => import('@/views/StudentDocsView.vue'),
+    meta: { title: '文档中心', role: 'student' },
+  },
+  {
+    path: '/student/docs/:slug',
+    name: 'student-doc',
+    component: () => import('@/views/StudentDocView.vue'),
+    meta: { title: '文档', role: 'student' },
   },
   {
     path: '/student/no-class',

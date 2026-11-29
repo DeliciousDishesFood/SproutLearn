@@ -15,6 +15,7 @@ export {
 
 export { authApi } from './auth'
 export { bindingApi } from './binding'
+export { docsApi } from './docs'
 export { classesApi } from './classes'
 export { papersApi } from './papers'
 export { attemptsApi } from './attempts'
@@ -45,6 +46,8 @@ export type {
   ClassScores,
   ClassStudentRow,
   Difficulty,
+  DocDetail,
+  DocSummary,
   EmailCodePayload,
   EmailPurpose,
   EnrollPayload,

@@ -68,6 +68,7 @@ const nav = computed<NavItem[]>(() =>
         { label: '成长', icon: 'flame', to: '/student/growth', match: '/student/growth' },
         { label: '课程', icon: 'book', to: '/student/courses', match: '/student/courses' },
         { label: '我的', icon: 'user', to: '/student/me', match: '/student/me' },
+        { label: '文档', icon: 'file', to: '/student/docs', match: '/student/docs' },
         { label: '通知', icon: 'mail', to: '/student/notifications', match: '/student/notifications' },
         { label: 'AI 助手', icon: 'message', to: '/student?assistant=1', match: 'assistant', kind: 'assistant' },
       ],

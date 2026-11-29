@@ -77,6 +77,19 @@ export interface QqBindCode {
   expires_at?: string
 }
 
+/** 文档中心：清单按当前角色过滤。 */
+export interface DocSummary {
+  slug: string
+  title: string
+  summary: string
+  updated_at?: string | null
+}
+
+export interface DocDetail extends DocSummary {
+  content: string
+  markdown?: string
+}
+
 export interface RegisterStudentPayload {
   email: string
   name: string
