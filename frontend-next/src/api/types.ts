@@ -257,6 +257,49 @@ export interface BotConfig {
   }
 }
 
+/** PUT bot-config 只提交可修改字段；AppID/Secret/回调/群 openid 不提交。 */
+export interface BotConfigUpdatePayload {
+  enabled: boolean
+  binding_enabled: boolean
+  notify_assignment: boolean
+  notify_due_soon: boolean
+  mention_missing: boolean
+  allow_query_assignments: boolean
+  allow_query_scores: boolean
+  bot_chat_mode: 'strict' | 'balanced' | 'free'
+  bot_chat_enabled: boolean
+  bot_chat_max_chars: number
+}
+
+export interface BotTestResult {
+  ok: boolean
+  message: string
+  gateway_status?: BotConfig['gateway_status']
+  expires_in: number | null
+  last_check_at: string | null
+  last_check_status: string
+  group_bound: boolean
+  group_openid_tail: string | null
+  active_message_status: string
+  reason: string | null
+  active_message_hint: string
+  last_notice: {
+    status: string
+    reason: string | null
+    error_code: string | number | null
+    error_message: string | null
+    attempt_count: number
+    last_attempt_at: string | null
+    sent_at: string | null
+  } | null
+}
+
+export interface BotGroupCodeResult {
+  code: string
+  expires_in: number
+  expires_at: string
+}
+
 export interface XpConfigItem {
   code: string
   name: string

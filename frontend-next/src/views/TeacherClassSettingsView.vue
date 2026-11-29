@@ -3,8 +3,15 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import AppModal from '@/components/ui/AppModal.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
 import { botApi, classesApi, workbenchApi } from '@/api'
-import type { BotConfig, XpConfigItem } from '@/api/types'
+import type {
+  BotConfig,
+  BotConfigUpdatePayload,
+  BotGroupCodeResult,
+  BotTestResult,
+  XpConfigItem,
+} from '@/api/types'
 import { teacherErrorMessage, useTeacherClass } from '@/composables/useTeacherClass'
 import { formatDateTime } from '@/lib/format'
 import { toast } from '@/composables/useToast'
@@ -20,6 +27,18 @@ const copying = ref(false)
 
 const bot = ref<BotConfig | null>(null)
 const botError = ref('')
+const botDraft = ref<BotConfigUpdatePayload | null>(null)
+const botSaving = ref(false)
+const botSaveError = ref('')
+const botTesting = ref(false)
+const botTest = ref<BotTestResult | null>(null)
+const botTestElapsed = ref<number | null>(null)
+const botTestError = ref<{ message: string; code?: number } | null>(null)
+const groupCode = ref<BotGroupCodeResult | null>(null)
+const groupLoading = ref(false)
+const groupError = ref('')
+const groupCopying = ref(false)
+let groupRequestedAt = 0
 
 const xpItems = ref<XpConfigItem[]>([])
 const xpDraft = ref<Record<string, boolean>>({})
@@ -49,6 +68,48 @@ const gatewayLabel = computed(() => {
   return '网关状态未知'
 })
 
+const chatModeOptions = [
+  { value: 'strict', label: '严格 · 只答固定帮助' },
+  { value: 'balanced', label: '平衡 · 优先班级资料' },
+  { value: 'free', label: '自由 · 不检索班级资料' },
+]
+
+const botDraftChanged = computed(() => {
+  const current = bot.value
+  const draft = botDraft.value
+  if (!current || !draft) return false
+  return (
+    current.enabled !== draft.enabled ||
+    current.binding_enabled !== draft.binding_enabled ||
+    current.notify_assignment !== draft.notify_assignment ||
+    current.notify_due_soon !== draft.notify_due_soon ||
+    current.mention_missing !== draft.mention_missing ||
+    current.allow_query_assignments !== draft.allow_query_assignments ||
+    current.allow_query_scores !== draft.allow_query_scores ||
+    current.bot_chat_enabled !== draft.bot_chat_enabled ||
+    current.bot_chat_mode !== draft.bot_chat_mode
+  )
+})
+
+const groupTail = computed(() => {
+  const value = bot.value?.group_openid
+  if (!value) return ''
+  return value.slice(-6)
+})
+
+const lastCheckLabel = computed(() => {
+  const status = bot.value?.last_check_status
+  if (status === 'ok') return '成功'
+  if (status === 'failed') return '失败'
+  return '未测试'
+})
+
+const botTestTone = computed(() => {
+  if (botTestError.value) return 'is-failed'
+  if (!botTest.value) return ''
+  return botTest.value.ok ? 'is-ok' : 'is-failed'
+})
+
 function messageOf(cause: unknown, fallback: string): string {
   return teacherErrorMessage(cause, fallback)
 }
@@ -68,10 +129,114 @@ async function loadInvite(): Promise<void> {
 async function loadBot(): Promise<void> {
   botError.value = ''
   try {
-    bot.value = await botApi.get(classId.value)
+    applyBot(await botApi.get(classId.value))
   } catch (cause) {
     bot.value = null
+    botDraft.value = null
     botError.value = messageOf(cause, '机器人配置加载失败')
+  }
+}
+
+function applyBot(config: BotConfig): void {
+  bot.value = config
+  botDraft.value = draftFrom(config)
+}
+
+function draftFrom(config: BotConfig): BotConfigUpdatePayload {
+  const mode = config.bot_chat_mode
+  return {
+    enabled: config.enabled,
+    binding_enabled: config.binding_enabled,
+    notify_assignment: config.notify_assignment,
+    notify_due_soon: config.notify_due_soon,
+    mention_missing: config.mention_missing,
+    allow_query_assignments: config.allow_query_assignments,
+    allow_query_scores: config.allow_query_scores,
+    bot_chat_mode: mode === 'strict' || mode === 'free' ? mode : 'balanced',
+    bot_chat_enabled: config.bot_chat_enabled,
+    bot_chat_max_chars: config.bot_chat_max_chars || 1200,
+  }
+}
+
+function setChatMode(value: string | number): void {
+  if (!botDraft.value) return
+  if (value === 'strict' || value === 'balanced' || value === 'free') {
+    botDraft.value.bot_chat_mode = value
+  }
+}
+
+async function saveBot(): Promise<void> {
+  if (!bot.value || !botDraft.value || botSaving.value || !botDraftChanged.value) return
+  botSaving.value = true
+  botSaveError.value = ''
+  try {
+    const saved = await botApi.update(classId.value, { ...botDraft.value })
+    bot.value = {
+      ...saved,
+      gateway_status: saved.gateway_status ?? bot.value.gateway_status,
+    }
+    botDraft.value = draftFrom(bot.value)
+    toast.success('机器人设置已保存')
+  } catch (cause) {
+    botSaveError.value = messageOf(cause, '机器人设置保存失败')
+  } finally {
+    botSaving.value = false
+  }
+}
+
+async function testBot(): Promise<void> {
+  if (botTesting.value) return
+  botTesting.value = true
+  botTestError.value = null
+  botTest.value = null
+  botTestElapsed.value = null
+  const started = performance.now()
+  try {
+    const result = await botApi.test(classId.value)
+    botTestElapsed.value = Math.max(1, Math.round(performance.now() - started))
+    botTest.value = result
+    if (bot.value) {
+      bot.value.last_check_at = result.last_check_at
+      bot.value.last_check_status = result.last_check_status
+      if (result.gateway_status) bot.value.gateway_status = result.gateway_status
+    }
+  } catch (cause) {
+    const code = (cause as { code?: number })?.code
+    botTestError.value = {
+      message: messageOf(cause, '连通性测试失败'),
+      ...(code !== undefined ? { code } : {}),
+    }
+  } finally {
+    botTesting.value = false
+  }
+}
+
+async function generateGroupBindCode(): Promise<void> {
+  if (groupLoading.value) return
+  if (Date.now() - groupRequestedAt < 1500) return
+  groupRequestedAt = Date.now()
+  groupLoading.value = true
+  groupError.value = ''
+  try {
+    groupCode.value = await botApi.groupBindCode(classId.value)
+  } catch (cause) {
+    groupCode.value = null
+    groupError.value = messageOf(cause, '群绑定码生成失败')
+  } finally {
+    groupLoading.value = false
+  }
+}
+
+async function copyGroupCode(): Promise<void> {
+  if (!groupCode.value?.code || groupCopying.value) return
+  groupCopying.value = true
+  try {
+    await navigator.clipboard.writeText(groupCode.value.code)
+    toast.success('群绑定码已复制')
+  } catch {
+    toast.error('复制失败，请手动选择绑定码')
+  } finally {
+    groupCopying.value = false
   }
 }
 
@@ -266,43 +431,255 @@ onMounted(async () => {
         <div class="panel__head">
           <div>
             <h2 id="bot-title" class="panel__title">QQ 机器人</h2>
-            <p class="panel__sub">群通知与绑定能力；AppID 和 Secret 由服务器环境统一托管，不在网页里填写。</p>
+            <p class="panel__sub">AppID 与 Secret 由服务器环境变量管理；这里只调整开关、对话模式与群绑定。</p>
           </div>
           <span class="tone tone--plain">{{ gatewayLabel }}</span>
         </div>
 
         <p v-if="botError" class="panel__error" role="alert">{{ botError }}</p>
+        <div v-else-if="!bot || !botDraft" class="settings__loading">
+          <span class="sk-line" style="width: 100%" />
+          <span class="sk-line" style="width: 76%" />
+        </div>
         <template v-else>
+          <!-- 只读凭证：不提供任何输入框，Secret 不回传 -->
+          <div class="bot-cred" aria-label="机器人凭证（只读）">
+            <div class="bot-cred__row">
+              <span class="bot-cred__label">AppID</span>
+              <code class="bot-cred__value">{{ bot.app_id || '未配置（由服务器 env 提供）' }}</code>
+              <span class="tone tone--plain">只读</span>
+            </div>
+            <div class="bot-cred__row">
+              <span class="bot-cred__label">AppSecret</span>
+              <code class="bot-cred__value">••••••••</code>
+              <span class="tone tone--plain">只读</span>
+            </div>
+            <div class="bot-cred__row">
+              <span class="bot-cred__label">回调地址</span>
+              <code class="bot-cred__value">{{ bot.callback_url || '未配置' }}</code>
+            </div>
+            <p class="bot-cred__note">
+              <Icon name="lock" :size="12" />
+              AppID / AppSecret 由服务器环境变量统一管理，页面不可修改；Secret 不会返回前端。
+            </p>
+          </div>
+
           <dl class="facts facts--bot">
             <div>
               <dt>状态</dt>
               <dd>{{ botStatus }}</dd>
             </div>
             <div>
-              <dt>群绑定</dt>
-              <dd>{{ bot?.group_openid ? '已绑定' : '未绑定' }}</dd>
+              <dt>群号</dt>
+              <dd>{{ bot.group_openid ? `已绑定 · …${groupTail}` : '未绑定' }}</dd>
             </div>
             <div>
-              <dt>最近检测</dt>
-              <dd>{{ formatDateTime(bot?.last_check_at) }}</dd>
+              <dt>上次测试</dt>
+              <dd>{{ lastCheckLabel }}</dd>
             </div>
             <div>
-              <dt>学生绑定</dt>
-              <dd>{{ bot?.binding_enabled ? '允许' : '关闭' }}</dd>
-            </div>
-            <div>
-              <dt>作业通知</dt>
-              <dd>{{ bot?.notify_assignment ? '开启' : '关闭' }}</dd>
-            </div>
-            <div>
-              <dt>截止提醒</dt>
-              <dd>{{ bot?.notify_due_soon ? '开启' : '关闭' }}</dd>
+              <dt>测试时间</dt>
+              <dd>{{ formatDateTime(bot.last_check_at) }}</dd>
             </div>
           </dl>
-          <p class="panel__note">
-            <Icon name="info" :size="13" />
-            机器人配置需要运维环境配合；需要修改时从文档中心查看 QQ 机器人接入说明。
-          </p>
+
+          <div class="bot-switches">
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>启用机器人</b>
+                <small>关闭后群通知与问答整体停用</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.enabled" type="checkbox" :disabled="archived" aria-label="启用机器人" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>允许学生绑定</b>
+                <small>学生可在群内绑定自己的账号</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.binding_enabled" type="checkbox" :disabled="archived" aria-label="允许学生绑定" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>作业发布通知</b>
+                <small>新作业发布后推送到群</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.notify_assignment" type="checkbox" :disabled="archived" aria-label="作业发布通知" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>截止提醒</b>
+                <small>作业临近截止时提醒未交学生</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.notify_due_soon" type="checkbox" :disabled="archived" aria-label="截止提醒" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>点名未交</b>
+                <small>在群里 @ 未交作业的学生</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.mention_missing" type="checkbox" :disabled="archived" aria-label="点名未交" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>允许查询作业</b>
+                <small>学生可问自己作业的提交状态</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.allow_query_assignments" type="checkbox" :disabled="archived" aria-label="允许查询作业" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>允许查询成绩</b>
+                <small>学生可问自己的成绩与得分率</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.allow_query_scores" type="checkbox" :disabled="archived" aria-label="允许查询成绩" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+            <label class="bot-toggle">
+              <span class="bot-toggle__text">
+                <b>群内对话</b>
+                <small>允许群聊里的学生向小芽提问</small>
+              </span>
+              <span class="switch">
+                <input v-model="botDraft.bot_chat_enabled" type="checkbox" :disabled="archived" aria-label="群内对话" />
+                <span class="switch__track" aria-hidden="true" />
+              </span>
+            </label>
+          </div>
+
+          <div class="bot-chat">
+            <AppSelect
+              :model-value="botDraft.bot_chat_mode"
+              :options="chatModeOptions"
+              label="机器人对话模式"
+              hint="严格：只返回固定帮助；平衡：优先检索班级资料；自由：不检索资料。"
+              :disabled="archived"
+              @update:model-value="setChatMode"
+            />
+          </div>
+
+          <div class="bot-save">
+            <button
+              type="button"
+              class="btn btn--ink btn--sm"
+              :disabled="archived || botSaving || !botDraftChanged"
+              :aria-busy="botSaving || undefined"
+              @click="saveBot"
+            >
+              {{ botSaving ? '保存中…' : '保存机器人设置' }}
+            </button>
+            <span v-if="botDraftChanged" class="tone tone--warn">有未保存的修改</span>
+            <span v-else class="bot-save__hint">只提交开关与对话模式，不提交 AppID / Secret</span>
+          </div>
+          <p v-if="botSaveError" class="panel__error" role="alert">{{ botSaveError }}</p>
+
+          <div class="bot-test">
+            <div class="bot-test__head">
+              <div>
+                <h3 class="bot-test__title">连通性测试</h3>
+                <p class="bot-test__sub">测试后端用环境变量里的 AppID/Secret 获取 QQ access token，最长等待 8 秒。</p>
+              </div>
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                :disabled="botTesting || archived"
+                :aria-busy="botTesting || undefined"
+                @click="testBot"
+              >
+                <Icon name="refresh" :size="13" :class="{ 'is-spinning': botTesting }" />
+                {{ botTesting ? '测试中…' : '测试连接' }}
+              </button>
+            </div>
+            <p class="bot-test__note">测试使用服务器已保存的配置；修改开关后建议先保存再测试。</p>
+
+            <div v-if="botTesting" class="bot-test__result is-pending" role="status">
+              <span class="bot-test__spinner" aria-hidden="true" />
+              <p>正在连接 QQ 开放平台…</p>
+            </div>
+            <div v-else-if="botTest" class="bot-test__result" :class="botTestTone" role="status">
+              <div class="bot-test__line">
+                <b>{{ botTest.ok ? '连接成功' : '连接失败' }}</b>
+                <span class="mono">{{ botTestElapsed }}ms</span>
+              </div>
+              <p v-if="!botTest.ok" class="bot-test__message">{{ botTest.message }}</p>
+              <p v-else-if="botTest.message && botTest.message !== '连接成功'" class="bot-test__message">
+                {{ botTest.message }}
+              </p>
+              <p v-if="botTest.expires_in !== null" class="bot-test__meta">
+                access_token 有效期 {{ botTest.expires_in }} 秒 · 网关 {{ botTest.gateway_status?.status || 'unknown' }}
+              </p>
+              <p v-if="botTest.reason" class="bot-test__meta">失败原因：{{ botTest.reason }}</p>
+              <p v-if="botTest.active_message_status !== 'sent'" class="bot-test__hint">
+                {{ botTest.active_message_hint }}
+              </p>
+            </div>
+            <div v-else-if="botTestError" class="bot-test__result is-failed" role="alert">
+              <div class="bot-test__line">
+                <b>连接失败</b>
+                <span v-if="botTestError.code !== undefined" class="mono">错误码 {{ botTestError.code }}</span>
+              </div>
+              <p class="bot-test__message">{{ botTestError.message }}</p>
+            </div>
+            <p v-else class="bot-test__empty">还没有测试记录。点“测试连接”验证 AppID/Secret 是否可用。</p>
+          </div>
+
+          <div class="bot-group">
+            <div class="bot-test__head">
+              <div>
+                <h3 class="bot-test__title">群绑定</h3>
+                <p class="bot-test__sub">生成 8 位绑定码，由群主在目标群里 @小芽 发送绑定指令。</p>
+              </div>
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                :disabled="groupLoading || archived"
+                :aria-busy="groupLoading || undefined"
+                @click="generateGroupBindCode"
+              >
+                <Icon name="refresh" :size="13" :class="{ 'is-spinning': groupLoading }" />
+                {{ groupLoading ? '生成中…' : groupCode ? '重新生成' : '生成群绑定码' }}
+              </button>
+            </div>
+
+            <div v-if="groupCode" class="group-code" role="status">
+              <div class="group-code__value mono">{{ groupCode.code }}</div>
+              <div class="group-code__main">
+                <p class="group-code__usage">
+                  群内 @小芽 发送「绑定 群 {{ groupCode.code }}」
+                </p>
+                <p class="group-code__expire">
+                  有效至 {{ formatDateTime(groupCode.expires_at) }}（{{ groupCode.expires_in }} 秒）
+                </p>
+                <button type="button" class="btn btn--ghost btn--sm" :disabled="groupCopying" @click="copyGroupCode">
+                  <Icon name="copy" :size="13" />
+                  {{ groupCopying ? '复制中…' : '复制绑定码' }}
+                </button>
+              </div>
+            </div>
+            <p v-else class="bot-test__empty">
+              {{ bot.group_openid ? `当前群已绑定（尾号 ${groupTail}），重新绑定会生成新的绑定码。` : '当前还没有绑定群。生成绑定码后按提示在群里发送即可。' }}
+            </p>
+            <p v-if="groupError" class="panel__error" role="alert">{{ groupError }}</p>
+          </div>
         </template>
       </section>
 
@@ -470,7 +847,280 @@ onMounted(async () => {
 }
 
 .facts--bot {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.bot-cred {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: rgba(19, 26, 21, 0.028);
+}
+
+.bot-cred__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bot-cred__label {
+  width: 74px;
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-ink-3);
+}
+
+.bot-cred__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--color-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-cred__note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: 10px;
+  line-height: 1.55;
+  color: var(--color-ink-3);
+}
+
+.bot-switches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.bot-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 11px;
+  padding: 9px 11px;
+  background: rgba(19, 26, 21, 0.028);
+}
+
+.bot-toggle__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bot-toggle__text b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.bot-toggle__text small {
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: var(--color-ink-3);
+}
+
+.bot-toggle .switch {
+  margin-left: 4px;
+}
+
+.bot-chat {
+  max-width: 420px;
+  margin-top: 14px;
+}
+
+.bot-save {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.bot-save__hint {
+  font-size: 10.5px;
+  color: var(--color-ink-3);
+}
+
+.bot-test,
+.bot-group {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line-soft);
+}
+
+.bot-test__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.bot-test__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
+.bot-test__sub {
+  max-width: 62ch;
+  margin: 3px 0 0;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--color-ink-3);
+}
+
+.bot-test__note {
+  margin: 8px 0 0;
+  font-size: 10px;
+  color: var(--color-ink-3);
+}
+
+.bot-test__result {
+  margin-top: 10px;
+  border-radius: 13px;
+  padding: 11px 13px;
+  background: rgba(19, 26, 21, 0.035);
+}
+
+.bot-test__result.is-ok {
+  background: var(--color-lime-wash);
+}
+
+.bot-test__result.is-failed {
+  background: #fdf0ee;
+}
+
+.bot-test__result.is-pending {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--color-ink-3);
+}
+
+.bot-test__result.is-pending p {
+  margin: 0;
+  font-size: 11px;
+}
+
+.bot-test__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bot-test__line b {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
+.bot-test__line span {
+  font-size: 10px;
+  color: var(--color-ink-3);
+}
+
+.bot-test__result.is-failed .bot-test__line b,
+.bot-test__result.is-failed .bot-test__message {
+  color: var(--color-danger);
+}
+
+.bot-test__message {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.bot-test__meta,
+.bot-test__hint {
+  margin: 5px 0 0;
+  font-size: 10px;
+  line-height: 1.55;
+  color: var(--color-ink-3);
+}
+
+.bot-test__hint {
+  color: var(--color-warn);
+}
+
+.bot-test__empty {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--color-ink-3);
+}
+
+.bot-test__spinner {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border: 2px solid var(--color-line-soft);
+  border-top-color: var(--color-lime-deep);
+  border-radius: 50%;
+  animation: bot-spin 900ms linear infinite;
+}
+
+@keyframes bot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.is-spinning {
+  animation: bot-spin 900ms linear infinite;
+}
+
+.group-code {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 10px;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--color-lime-wash);
+}
+
+.group-code__value {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  color: var(--color-lime-deep);
+  white-space: nowrap;
+}
+
+.group-code__main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.group-code__usage {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.group-code__expire {
+  margin: 0 0 4px;
+  font-size: 10px;
+  color: var(--color-ink-3);
 }
 
 .facts div {
@@ -639,7 +1289,11 @@ onMounted(async () => {
   }
 
   .facts--bot {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bot-switches {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -669,6 +1323,26 @@ onMounted(async () => {
 
   .invite__actions .btn {
     flex: 1;
+  }
+
+  .bot-cred__row {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .bot-cred__value {
+    flex-basis: calc(100% - 82px);
+  }
+
+  .bot-save,
+  .bot-test__head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .group-code {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>
