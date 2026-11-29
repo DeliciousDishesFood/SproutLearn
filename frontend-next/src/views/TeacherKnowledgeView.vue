@@ -41,9 +41,11 @@ const dragging = ref(false)
 const uploading = ref(false)
 const uploadError = ref('')
 const uploadResult = ref<KnowledgeUploadResult | null>(null)
+const skippedFiles = ref<Array<{ file_name: string; reason: string }>>([])
 
 const deleteOpen = ref(false)
 const deleteTarget = ref<KnowledgeDoc | null>(null)
+const deleteAcknowledged = ref(false)
 const deleting = ref(false)
 
 const statusTabs = [
@@ -108,23 +110,28 @@ function setStatus(value: number): void {
 function addFiles(files: FileList | File[]): void {
   uploadError.value = ''
   uploadResult.value = null
+  skippedFiles.value = []
   const incoming = Array.from(files)
-  const rejected: string[] = []
+  const skips: Array<{ file_name: string; reason: string }> = []
   const merged = [...picked.value]
   for (const file of incoming) {
     if (!isAllowedKnowledgeFile(file.name)) {
-      rejected.push(`${file.name}（格式不支持）`)
+      skips.push({ file_name: file.name, reason: '格式不支持' })
       continue
     }
-    if (merged.some((item) => item.name === file.name && item.size === file.size)) continue
+    if (merged.some((item) => item.name === file.name && item.size === file.size)) {
+      skips.push({ file_name: file.name, reason: '已在待上传列表' })
+      continue
+    }
     merged.push(file)
   }
   if (merged.length > KNOWLEDGE_MAX_FILES) {
-    uploadError.value = `单次最多上传 ${KNOWLEDGE_MAX_FILES} 个文件，已保留前 ${KNOWLEDGE_MAX_FILES} 个`
+    for (const file of merged.slice(KNOWLEDGE_MAX_FILES)) {
+      skips.push({ file_name: file.name, reason: `超出单批 ${KNOWLEDGE_MAX_FILES} 个上限` })
+    }
     merged.length = KNOWLEDGE_MAX_FILES
-  } else if (rejected.length) {
-    uploadError.value = `已跳过：${rejected.join('、')}`
   }
+  skippedFiles.value = skips
   picked.value = merged
 }
 
@@ -180,18 +187,24 @@ function openDetail(doc: KnowledgeDoc): void {
 
 function askDelete(doc: KnowledgeDoc): void {
   deleteTarget.value = doc
+  deleteAcknowledged.value = false
   deleteOpen.value = true
+}
+
+function closeDelete(): void {
+  deleteOpen.value = false
+  deleteAcknowledged.value = false
 }
 
 async function confirmDelete(): Promise<void> {
   const target = deleteTarget.value
-  if (!target || deleting.value) return
+  if (!target || deleting.value || !deleteAcknowledged.value) return
   deleting.value = true
   try {
     await knowledgeApi.remove(target.id)
     docs.value = docs.value.filter((doc) => doc.id !== target.id)
     total.value = Math.max(0, total.value - 1)
-    deleteOpen.value = false
+    closeDelete()
     deleteTarget.value = null
     toast.success('文档已删除')
     if (!docs.value.length && page.value > 1) await load(true)
@@ -299,6 +312,16 @@ onMounted(() => {
         </li>
       </ul>
 
+      <div v-if="skippedFiles.length" class="upload__skipped" role="status">
+        <p class="upload__skipped-head">已跳过 {{ skippedFiles.length }} 个文件</p>
+        <ul>
+          <li v-for="item in skippedFiles" :key="`${item.file_name}-${item.reason}`">
+            <b>{{ item.file_name }}</b>
+            <span>{{ item.reason }}</span>
+          </li>
+        </ul>
+      </div>
+
       <div v-if="uploadError" class="inline-state inline-state--error" role="alert">
         {{ uploadError }}
       </div>
@@ -310,10 +333,21 @@ onMounted(() => {
             <Icon name="close" :size="12" />
           </button>
         </div>
+        <ul v-if="uploadResult.success_list.length" class="upload__successes">
+          <li v-for="item in uploadResult.success_list" :key="item.doc_id">
+            <b>{{ item.file_name }}</b>
+            <span v-if="item.status === 2">
+              {{ item.chunk_count }} 个切片
+              <template v-if="item.page_count"> · {{ item.page_count }} 页</template>
+              <template v-if="!item.chunk_count">（没有切出内容，可能正文为空）</template>
+            </span>
+            <span v-else>已入库，仍在解析</span>
+          </li>
+        </ul>
         <ul v-if="uploadResult.fail_list.length" class="upload__failures">
           <li v-for="fail in uploadResult.fail_list" :key="fail.file_name">
             <b>{{ fail.file_name }}</b>
-            <span>{{ fail.error_message }}</span>
+            <span>[{{ fail.error_code }}] {{ fail.error_message }}</span>
           </li>
         </ul>
       </div>
@@ -451,11 +485,20 @@ onMounted(() => {
       <p class="doc-delete__text">
         《{{ deleteTarget?.title }}》的全文与切片都会被删除，小芽将不再引用它回答本班问题。
       </p>
+      <label class="doc-delete__ack">
+        <input v-model="deleteAcknowledged" type="checkbox" :disabled="deleting" />
+        <span>我确认删除全文与全部切片，删除后不可恢复</span>
+      </label>
       <template #footer>
-        <button type="button" class="btn btn--ghost btn--sm" :disabled="deleting" @click="deleteOpen = false">
+        <button type="button" class="btn btn--ghost btn--sm" :disabled="deleting" @click="closeDelete">
           取消
         </button>
-        <button type="button" class="btn btn--danger btn--sm" :disabled="deleting" @click="confirmDelete">
+        <button
+          type="button"
+          class="btn btn--danger btn--sm"
+          :disabled="deleting || !deleteAcknowledged"
+          @click="confirmDelete"
+        >
           {{ deleting ? '删除中…' : '确认删除' }}
         </button>
       </template>
@@ -615,6 +658,56 @@ onMounted(() => {
 .upload__file-remove:hover {
   background: #fdf0ee;
   color: var(--color-danger);
+}
+
+.upload__skipped {
+  grid-column: 1 / -1;
+  border-radius: 12px;
+  padding: 11px 14px;
+  background: var(--color-warn-wash);
+  box-shadow: inset 0 0 0 1px rgba(146, 100, 12, 0.16);
+}
+
+.upload__skipped-head {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 650;
+  color: var(--color-warn);
+}
+
+.upload__skipped ul,
+.upload__successes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upload__skipped li,
+.upload__successes li {
+  display: flex;
+  gap: 8px;
+  font-size: var(--text-2xs);
+}
+
+.upload__skipped li {
+  color: var(--color-warn);
+}
+
+.upload__successes li {
+  color: var(--color-success);
+}
+
+.upload__skipped b,
+.upload__successes b {
+  flex: none;
+  max-width: 48%;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .upload__result {
@@ -911,6 +1004,25 @@ onMounted(() => {
   color: var(--color-ink-2);
 }
 
+.doc-delete__ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fdf0ee;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--color-danger);
+  cursor: pointer;
+}
+
+.doc-delete__ack input {
+  margin-top: 2px;
+  accent-color: var(--color-danger);
+}
+
 /* ---------- 骨架 ---------- */
 .knowledge__skeleton {
   display: flex;
@@ -935,6 +1047,12 @@ onMounted(() => {
 
 .btn--danger:hover:not(:disabled) {
   background: #961b12;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 
 @media (max-width: 900px) {

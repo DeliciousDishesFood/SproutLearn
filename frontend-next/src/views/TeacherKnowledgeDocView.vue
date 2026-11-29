@@ -34,6 +34,7 @@ const chunksError = ref('')
 const expanded = ref<Set<number>>(new Set())
 
 const deleteOpen = ref(false)
+const deleteAcknowledged = ref(false)
 const deleting = ref(false)
 
 const chunkPageCount = computed(() => Math.max(1, Math.ceil(chunkTotal.value / chunkPageSize)))
@@ -106,12 +107,22 @@ function gotoChunkPage(next: number): void {
   void loadChunks()
 }
 
+function askDelete(): void {
+  deleteAcknowledged.value = false
+  deleteOpen.value = true
+}
+
+function closeDelete(): void {
+  deleteOpen.value = false
+  deleteAcknowledged.value = false
+}
+
 async function confirmDelete(): Promise<void> {
-  if (!doc.value || deleting.value) return
+  if (!doc.value || deleting.value || !deleteAcknowledged.value) return
   deleting.value = true
   try {
     await knowledgeApi.remove(doc.value.id)
-    deleteOpen.value = false
+    closeDelete()
     toast.success('文档已删除')
     await router.push(knowledgePath.value)
   } catch (cause) {
@@ -153,7 +164,7 @@ onMounted(() => {
           v-if="doc"
           type="button"
           class="btn btn--danger-ghost btn--sm"
-          @click="deleteOpen = true"
+          @click="askDelete"
         >
           <Icon name="trash" :size="13" />
           删除文档
@@ -303,11 +314,20 @@ onMounted(() => {
       <p class="doc-page__delete-text">
         《{{ doc?.title }}》的全文与所有切片都会被删除，小芽将不再引用它回答本班问题。
       </p>
+      <label class="doc-page__delete-ack">
+        <input v-model="deleteAcknowledged" type="checkbox" :disabled="deleting" />
+        <span>我确认删除全文与全部切片，删除后不可恢复</span>
+      </label>
       <template #footer>
-        <button type="button" class="btn btn--ghost btn--sm" :disabled="deleting" @click="deleteOpen = false">
+        <button type="button" class="btn btn--ghost btn--sm" :disabled="deleting" @click="closeDelete">
           取消
         </button>
-        <button type="button" class="btn btn--danger btn--sm" :disabled="deleting" @click="confirmDelete">
+        <button
+          type="button"
+          class="btn btn--danger btn--sm"
+          :disabled="deleting || !deleteAcknowledged"
+          @click="confirmDelete"
+        >
           {{ deleting ? '删除中…' : '确认删除' }}
         </button>
       </template>
@@ -598,6 +618,25 @@ onMounted(() => {
   color: var(--color-ink-2);
 }
 
+.doc-page__delete-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fdf0ee;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--color-danger);
+  cursor: pointer;
+}
+
+.doc-page__delete-ack input {
+  margin-top: 2px;
+  accent-color: var(--color-danger);
+}
+
 .btn--danger {
   background: var(--color-danger);
   color: #fff;
@@ -615,6 +654,12 @@ onMounted(() => {
 
 .btn--danger-ghost:hover {
   background: #fdf0ee;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 
 @media (max-width: 640px) {
