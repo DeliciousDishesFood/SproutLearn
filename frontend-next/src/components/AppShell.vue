@@ -78,7 +78,11 @@ function isActive(item: NavItem): boolean {
     return (item.hash ?? '') === (route.hash || '')
   }
   if (item.match === '/student/courses') {
-    return route.path.startsWith('/student/courses') || route.path.startsWith('/course/')
+    return (
+      route.path.startsWith('/student/courses') ||
+      route.path.startsWith('/student/attempts') ||
+      route.path.startsWith('/course/')
+    )
   }
   if (item.match === '/teacher') return route.path === '/teacher'
   return route.path === item.match || route.path.startsWith(`${item.match}/`)
