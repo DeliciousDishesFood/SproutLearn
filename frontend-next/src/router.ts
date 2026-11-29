@@ -228,7 +228,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/attempts/:attemptId/result',
     name: 'teacher-attempt-result',
-    component: placeholder,
+    component: () => import('@/views/TeacherGradingView.vue'),
     meta: teacher('批改复核'),
   },
   {

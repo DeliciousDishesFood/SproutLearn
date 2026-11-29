@@ -34,7 +34,7 @@ export const attemptsApi = {
   ask: (attemptId: number, payload: AskSproutPayload) =>
     unwrap<AskSproutResult>(http.post(`/attempts/${attemptId}/ask`, payload)),
 
-  /** 教师复核改分。 */
+  /** 教师复核改分，返回更新后的完整结果。 */
   review: (attemptId: number, payload: ReviewCreatePayload) =>
-    unwrap<unknown>(http.post(`/attempts/${attemptId}/reviews`, payload)),
+    unwrap<AttemptResult>(http.post(`/attempts/${attemptId}/reviews`, payload)),
 }
