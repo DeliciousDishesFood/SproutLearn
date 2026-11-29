@@ -309,7 +309,16 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior: (to) => (to.hash ? { el: to.hash, behavior: 'smooth' } : { top: 0 }),
+  scrollBehavior: (to) => {
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    // AppShell 内部以 .main 为页面滚动容器；裸页仍由 window/root 滚动。
+    const scroller = document.querySelector<HTMLElement>('.main')
+    if (scroller) {
+      scroller.scrollTo({ top: 0 })
+      return false
+    }
+    return { top: 0 }
+  },
   routes,
 })
 

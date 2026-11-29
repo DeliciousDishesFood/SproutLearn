@@ -546,6 +546,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 16px 0 12px;
   scrollbar-width: thin;
   scrollbar-color: #c6d2c8 transparent;

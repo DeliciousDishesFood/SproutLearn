@@ -620,6 +620,7 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .menu-sheet__handle {
