@@ -73,20 +73,25 @@ def _config(db: Session, class_id: int) -> ClassBotConfig | None:
 def _config_by_group(db: Session, group_openid: str | None) -> ClassBotConfig | None:
     if not group_openid:
         return None
+    # 同一群可能被重复绑定到多个班（多班改造后会真实出现），取最新一条，
+    # 避免 one_or_none() 抛 MultipleResultsFound 导致整条消息无响应。
     return (
         db.query(ClassBotConfig)
         .filter(ClassBotConfig.group_openid == group_openid)
-        .one_or_none()
+        .order_by(ClassBotConfig.id.desc())
+        .first()
     )
 
 
 def _config_by_teacher(db: Session, openid: str | None) -> ClassBotConfig | None:
     if not openid:
         return None
+    # 同上：一个教师可创建多个班，配置行会多于一条。
     return (
         db.query(ClassBotConfig)
         .filter(ClassBotConfig.teacher_openid == openid)
-        .one_or_none()
+        .order_by(ClassBotConfig.id.desc())
+        .first()
     )
 
 
@@ -102,7 +107,8 @@ def _binding(db: Session, openid: str | None) -> QqBinding | None:
     return (
         db.query(QqBinding)
         .filter(QqBinding.qq_openid == openid, QqBinding.status == 1)
-        .one_or_none()
+        .order_by(QqBinding.id.desc())
+        .first()
     )
 
 
