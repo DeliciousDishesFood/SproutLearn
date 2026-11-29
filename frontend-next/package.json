@@ -1,0 +1,33 @@
+{
+  "name": "sproutlearn-frontend-next",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "青芽 SproutLearn 新前端设计 Demo（独立目录，不接主线）",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5274",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "preview": "vite preview --port 4274",
+    "shot": "node scripts/shot.mjs",
+    "shot:real": "node scripts/real-login.mjs"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "playwright": "^1.65.1",
+    "tailwindcss": "^4.0.0",
+    "typescript": "~5.7.2",
+    "vite": "^7.0.0",
+    "vue-tsc": "^2.2.0"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

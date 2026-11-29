@@ -35,6 +35,9 @@ frontend/.vite/
 frontend-v3/node_modules/
 frontend-v3/dist/
 frontend-v3/.vite/
+frontend-next/node_modules/
+frontend-next/dist/
+frontend-next/.vite/
 
 # 编辑器 / 系统
 .idea/
