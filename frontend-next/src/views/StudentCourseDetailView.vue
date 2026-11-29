@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
+import StudentReportExport from '@/components/business/StudentReportExport.vue'
 import { attemptsApi, classesApi, papersApi } from '@/api'
 import type { AttemptListItem, MyClassItem, PaperListItem } from '@/api/types'
 import { session } from '@/lib/session'
@@ -311,7 +312,12 @@ onMounted(() => {
         </div>
       </section>
 
-      <p class="course-page__note reveal" style="--i: 3">
+      <StudentReportExport
+        :class-id="classId"
+        :course-label="course.course_name || course.class_name || '本课程'"
+      />
+
+      <p class="course-page__note reveal" style="--i: 4">
         <span class="dot" />
         {{ activating ? '正在切换课程…' : '作业状态来自 /classes/{id}/papers 的 my_attempt_status；得分来自 /attempts/mine，点击行即可继续或查看结果。' }}
       </p>

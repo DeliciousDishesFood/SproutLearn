@@ -52,6 +52,7 @@ const paths: Record<string, string> = {
   trash: 'M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13|M10 11v5|M14 11v5',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z|m16.5 16.5 4 4',
   upload: 'M12 16V4|M7 9l5-5 5 5|M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
+  download: 'M12 4v12|M7 11l5 5 5-5|M4 20h16',
   layers: 'm12 3 9 5-9 5-9-5 9-5Z|m3 12 9 5 9-5|m3 16 9 5 9-5',
 }
 

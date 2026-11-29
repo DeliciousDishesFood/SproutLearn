@@ -116,6 +116,22 @@ http.interceptors.request.use((config) => {
   return config
 })
 
+/** responseType=blob 时，错误体同样是 Blob；读回 JSON 才能拿到业务码与中文提示。 */
+async function blobApiError(data: Blob, status?: number): Promise<never> {
+  let body: ApiEnvelope<unknown> | null = null
+  try {
+    body = JSON.parse(await data.text()) as ApiEnvelope<unknown>
+  } catch {
+    body = null
+  }
+  if (body && typeof body.code === 'number') {
+    const code = Number(body.code)
+    handleBusinessCode(code)
+    throw new ApiError(code, body.message || '请求失败', { data: body.data, status })
+  }
+  throw new ApiError(-1, '文件生成失败，请稍后重试', { retryable: true, status })
+}
+
 http.interceptors.response.use(
   (response) => {
     const body = response.data as ApiEnvelope<unknown>
@@ -128,7 +144,9 @@ http.interceptors.response.use(
   },
   (error) => {
     const status = error?.response?.status as number | undefined
-    const body = error?.response?.data as ApiEnvelope<unknown> | undefined
+    const raw = error?.response?.data as unknown
+    if (raw instanceof Blob) return blobApiError(raw, status)
+    const body = raw as ApiEnvelope<unknown> | undefined
     if (body && typeof body.code === 'number') {
       const code = Number(body.code)
       handleBusinessCode(code)
