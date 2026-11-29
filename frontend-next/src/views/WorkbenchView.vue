@@ -607,7 +607,6 @@ onBeforeUnmount(() => {
           :prefill="prefill"
           :task="primary?.title ?? ''"
           :context="primary ? `今日任务 · ${primary.title}` : '今日任务'"
-          :class-id="classId"
           @close="closeAssistant"
         />
       </aside>
@@ -627,12 +626,11 @@ onBeforeUnmount(() => {
           <div class="sheet" role="dialog" aria-modal="true" aria-label="小芽 AI 助手">
             <span class="sheet__handle" aria-hidden="true" />
             <AssistantDock
-          :prefill="prefill"
-          :task="primary?.title ?? ''"
-          :context="primary ? `今日任务 · ${primary.title}` : '今日任务'"
-          :class-id="classId"
-          @close="closeAssistant"
-        />
+              :prefill="prefill"
+              :task="primary?.title ?? ''"
+              :context="primary ? `今日任务 · ${primary.title}` : '今日任务'"
+              @close="closeAssistant"
+            />
           </div>
         </div>
       </Transition>

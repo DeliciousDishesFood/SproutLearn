@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import AppModal from '@/components/ui/AppModal.vue'
+import TeacherAssistantLauncher from '@/components/TeacherAssistantLauncher.vue'
 import { session } from '@/lib/session'
 import { uiStore, type ClassOption } from '@/stores/ui'
 
@@ -14,6 +15,13 @@ const isTeacher = computed(() => session.role.value === 'teacher')
 const initial = computed(() => user.value?.name?.slice(0, 1) ?? '芽')
 const studentNo = computed(() => user.value?.student_no ?? '—')
 const classCount = computed(() => uiStore.state.classes.length)
+
+/** 教师助手只认路由 :classId 或当前教师班级；绝不使用学生 activeClassId。 */
+const teacherAssistantClassId = computed<number | null>(() => {
+  const routeId = Number(route.params.classId)
+  if (Number.isInteger(routeId) && routeId > 0) return routeId
+  return uiStore.currentClass.value?.id ?? null
+})
 
 const currentClassName = computed(() => {
   const current = uiStore.currentClass.value
@@ -395,6 +403,13 @@ onBeforeUnmount(() => {
       <Icon name="message" :size="21" />
       <span class="student-ai-fab__dot" aria-hidden="true" />
     </button>
+
+    <!-- 教师：常驻教学助手，class_id 来自路由或当前教师班级 -->
+    <TeacherAssistantLauncher
+      v-if="isTeacher"
+      :class-id="teacherAssistantClassId"
+      :show-guide="route.path === '/teacher'"
+    />
 
     <Teleport to="body">
       <Transition name="menu">

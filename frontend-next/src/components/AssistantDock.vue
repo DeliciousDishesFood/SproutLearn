@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { assistantApi, buildAssistantStreamBody } from '@/api'
 import type { AssistantHistoryItem, AssistantQuota, Role } from '@/api/types'
+import type { ToolRecord } from '@/composables/useSse'
 import { useSse } from '@/composables/useSse'
 import { session } from '@/lib/session'
 import { toast } from '@/composables/useToast'
@@ -15,6 +16,7 @@ interface Message {
   pending?: boolean
   error?: boolean
   interrupted?: boolean
+  tools?: ToolRecord[]
 }
 
 const props = withDefaults(
@@ -23,11 +25,33 @@ const props = withDefaults(
     context?: string
     task?: string
     classId?: number | null
+    /** 学生不带 class_id（后端 43006）；教师必须带 class_id（后端 40001）。 */
+    role?: Role
   }>(),
-  { prefill: '', context: '今日任务', task: '', classId: null },
+  { prefill: '', context: '今日任务', task: '', classId: null, role: 'student' },
 )
 
 const emit = defineEmits<{ close: [] }>()
+
+/**
+ * 角色契约写死在这里：
+ * - 教师请求必须带 class_id；
+ * - 学生请求禁止携带 class_id。
+ * 任何一侧接错都在发请求前直接失败，不把错误参数发给后端。
+ */
+function assertRoleContext(role: Role, classId: number | null | undefined): void {
+  if (role === 'teacher' && (!classId || classId < 1)) {
+    throw new Error('教师助手必须提供 class_id')
+  }
+  if (role === 'student' && classId !== null && classId !== undefined) {
+    throw new Error('学生助手禁止携带 class_id（后端会返回 43006）')
+  }
+}
+
+assertRoleContext(props.role, props.classId)
+
+const isTeacher = computed(() => props.role === 'teacher')
+const agentRoleLabel = computed(() => (isTeacher.value ? '教学助手' : 'AI 学习助手'))
 
 function nowTime(): string {
   const date = new Date()
@@ -46,6 +70,9 @@ function greeting(): string {
 const taskName = computed(() => props.task.trim())
 
 function openingFor(task: string): string {
+  if (props.role === 'teacher') {
+    return `${greeting()}。我可以帮你汇总这个班的学情、薄弱点、作业提交与成绩分布。\n\n想先看哪一块？`
+  }
   const target = task ? `今天还有一份《${task}》没完成。` : '系统作业已经清完，正好适合复盘。'
   return `${greeting()}。${target}\n\n要我帮你把今天的复习顺序排一下，还是先讲一个最容易丢分的知识点？`
 }
@@ -80,10 +107,25 @@ let clock: ReturnType<typeof setInterval> | null = null
 const sse = useSse({ url: assistantApi.streamPath })
 
 const prompts = computed(() => {
+  if (isTeacher.value) {
+    return ['这个班最近作业交得怎么样', '这个班网络部分薄弱吗', '看看本周班级学情']
+  }
   const base = ['帮我排一下今天的顺序', '看看我的薄弱点']
   if (taskName.value) return [`《${taskName.value}》怎么复习`, ...base]
   return ['看看我的薄弱点', '帮我排一下今天的顺序', '这周怎么复盘']
 })
+
+const contextLabel = computed(() =>
+  isTeacher.value ? props.context || '班级学情' : props.context,
+)
+const composerPlaceholder = computed(() =>
+  isTeacher.value ? '问小芽这个班的学情…' : '问小芽任何学习上的事…',
+)
+const footNote = computed(() =>
+  isTeacher.value
+    ? 'AI 生成内容可能不准确，请对照班级真实数据与教学判断。'
+    : 'AI 生成内容可能有误，请对照教材与老师讲评。',
+)
 
 const busy = computed(
   () => sse.status.value === 'connecting' || sse.status.value === 'streaming',
@@ -131,6 +173,34 @@ function scrollToEnd(): void {
   void nextTick(() => {
     if (body.value) body.value.scrollTop = body.value.scrollHeight
   })
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  study_overview: '学情概览',
+  wrong_questions: '错题分析',
+  papers: '作业与试卷',
+  scores: '成绩查询',
+  knowledge_search: '知识库检索',
+  class_overview: '班级概览',
+  student_trend: '学生趋势',
+  class_weak_points: '班级薄弱点',
+}
+
+function toolLabel(name: string): string {
+  return TOOL_LABELS[name] ?? name
+}
+
+function toolState(row: ToolRecord): string {
+  if (!row.result) return '执行中'
+  if (row.result.status === 'ok') return '已返回'
+  if (row.result.status === 'denied') return '已拒绝'
+  return '失败'
+}
+
+function toolArgs(row: ToolRecord): string {
+  const entries = Object.entries(row.call.arguments_summary ?? {})
+  if (!entries.length) return ''
+  return entries.map(([key, value]) => `${key}: ${String(value)}`).join(' · ')
 }
 
 /** history 最多 20 条、总字符 12000；超限时从最旧的消息开始丢弃。 */
@@ -204,13 +274,15 @@ async function send(text?: string): Promise<void> {
     return
   }
 
-  const role = session.role.value as Role | null
-  if (!role) {
-    toast.error('登录状态异常，请重新登录')
+  const role = props.role
+  if (session.role.value && session.role.value !== role) {
+    toast.error('登录角色与助手角色不一致，请重新登录')
     return
   }
-  if (role === 'teacher' && !props.classId) {
-    toast.warning('请先选择一个班级')
+  try {
+    assertRoleContext(role, props.classId)
+  } catch (cause) {
+    toast.error(cause instanceof Error ? cause.message : '助手上下文不合法')
     return
   }
 
@@ -273,6 +345,15 @@ watch(
 )
 
 watch(
+  () => sse.tools.value,
+  (rows) => {
+    if (!activeMessage) return
+    activeMessage.tools = rows.map((row) => ({ call: row.call, result: row.result }))
+    scrollToEnd()
+  },
+)
+
+watch(
   () => props.prefill,
   (value) => {
     if (!value) return
@@ -316,7 +397,7 @@ onBeforeUnmount(() => {
           <p class="dock__name">小芽</p>
           <p class="dock__status">
             <span class="dock__live" :class="{ 'is-busy': busy }" />
-            {{ busy ? '正在回答' : 'AI 学习助手 · 在线' }}
+            {{ busy ? '正在回答' : `${agentRoleLabel} · 在线` }}
           </p>
         </div>
       </div>
@@ -352,6 +433,24 @@ onBeforeUnmount(() => {
             <Icon name="sparkle" :size="12" />
             {{ thinkingText }}
           </p>
+          <div v-if="message.tools?.length" class="tool-cards">
+            <p class="tool-cards__label">只读工具调用</p>
+            <div
+              v-for="row in message.tools"
+              :key="row.call.call_id"
+              class="tool-card"
+              :class="row.result ? `is-${row.result.status}` : 'is-pending'"
+            >
+              <div class="tool-card__head">
+                <span class="tool-card__icon"><Icon name="layers" :size="11" /></span>
+                <b>{{ toolLabel(row.call.tool_name) }}</b>
+                <span class="tool-card__state">{{ toolState(row) }}</span>
+              </div>
+              <p v-if="toolArgs(row)" class="tool-card__args">{{ toolArgs(row) }}</p>
+              <p v-if="row.result?.summary" class="tool-card__summary">{{ row.result.summary }}</p>
+              <p v-else-if="!row.result" class="tool-card__summary is-pending">正在读取班级数据…</p>
+            </div>
+          </div>
           <button
             v-if="message.error && !message.pending"
             type="button"
@@ -387,7 +486,7 @@ onBeforeUnmount(() => {
       <span class="context__icon"><Icon name="target" :size="13" /></span>
       <p class="context__text">
         <span>正在聊</span>
-        <b>{{ context }}</b>
+        <b>{{ contextLabel }}</b>
       </p>
       <Icon name="chevronRight" :size="12" class="context__chev" />
     </div>
@@ -397,7 +496,7 @@ onBeforeUnmount(() => {
         ref="input"
         v-model="draft"
         type="text"
-        placeholder="问小芽任何学习上的事…"
+        :placeholder="composerPlaceholder"
         aria-label="给小芽发消息"
         :disabled="busy"
       />
@@ -423,7 +522,7 @@ onBeforeUnmount(() => {
     <p v-if="quotaLeft === 0" class="dock__limit">
       今天的 AI 次数已用完。自建待办与系统作业不受影响。
     </p>
-    <p v-else class="dock__note">AI 生成内容可能有误，请对照教材与老师讲评。</p>
+    <p v-else class="dock__note">{{ footNote }}</p>
   </section>
 </template>
 
@@ -613,6 +712,91 @@ onBeforeUnmount(() => {
   flex: none;
   margin-top: 1px;
   color: var(--color-lime-deep);
+}
+
+.tool-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.tool-cards__label {
+  margin: 0 0 1px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--color-ink-3);
+}
+
+.tool-card {
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: rgba(19, 26, 21, 0.04);
+  box-shadow: inset 0 0 0 1px var(--color-line-soft);
+}
+
+.tool-card.is-ok {
+  background: var(--color-lime-wash);
+}
+
+.tool-card.is-error,
+.tool-card.is-denied {
+  background: #fdf0ee;
+}
+
+.tool-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tool-card__icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--color-ink-2);
+}
+
+.tool-card__head b {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
+.tool-card__state {
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--color-ink-3);
+}
+
+.tool-card.is-error .tool-card__state,
+.tool-card.is-denied .tool-card__state {
+  color: var(--color-danger);
+}
+
+.tool-card__args,
+.tool-card__summary {
+  margin: 5px 0 0;
+  font-size: 10px;
+  line-height: 1.55;
+  color: var(--color-ink-3);
+  word-break: break-word;
+}
+
+.tool-card__summary {
+  max-height: 92px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  color: var(--color-ink-2);
+}
+
+.tool-card__summary.is-pending {
+  font-style: italic;
 }
 
 .msg__retry {

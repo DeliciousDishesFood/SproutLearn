@@ -85,7 +85,16 @@ export interface UseSseOptions {
   onError?: (error: SseFailure) => void
 }
 
-const TOOL_NAMES = new Set(['study_overview', 'wrong_questions', 'papers', 'scores', 'knowledge_search'])
+const TOOL_NAMES = new Set([
+  'study_overview',
+  'wrong_questions',
+  'papers',
+  'scores',
+  'knowledge_search',
+  'class_overview',
+  'student_trend',
+  'class_weak_points',
+])
 const TOOL_CALL_ID = /^tc_[0-9a-f]{8}$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
