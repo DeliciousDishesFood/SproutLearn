@@ -67,11 +67,17 @@ watch(slug, () => void load(), { immediate: true })
       </RouterLink>
     </nav>
 
-    <header v-if="doc" class="doc__head reveal" style="--i: 1">
+    <header class="doc__head reveal" style="--i: 1">
       <p class="eyebrow">DOC · 使用说明</p>
-      <h1 class="page-title">{{ doc.title }}</h1>
-      <p v-if="doc.summary" class="page-sub">{{ doc.summary }}</p>
-      <p class="doc__meta mono">
+      <h1 class="page-title">
+        <template v-if="loading">正在读取文档…</template>
+        <template v-else-if="errorText">
+          {{ notFound ? '这篇文档不在这里' : '文档没有加载出来' }}
+        </template>
+        <template v-else>{{ doc?.title || '文档' }}</template>
+      </h1>
+      <p v-if="doc?.summary" class="page-sub">{{ doc.summary }}</p>
+      <p v-if="doc" class="doc__meta mono">
         {{ doc.updated_at ? `更新于 ${doc.updated_at}` : '未标注更新时间' }}
         <span class="doc__dot" />
         {{ slug }}
@@ -88,7 +94,7 @@ watch(slug, () => void load(), { immediate: true })
 
     <div v-else-if="errorText" class="state-card" role="alert">
       <span class="state-card__icon"><Icon name="alert" :size="19" /></span>
-      <p class="state-card__title">{{ notFound ? '这篇文档不在这里' : '文档没有加载出来' }}</p>
+      <p class="state-card__title">可以这样继续</p>
       <p class="state-card__sub">{{ errorText }}</p>
       <div class="doc__error-actions">
         <RouterLink to="/student/docs" class="btn btn--ink btn--sm">

@@ -120,7 +120,7 @@ onMounted(async () => {
 
       <div v-if="booting" class="scan__body" aria-label="正在确认登录状态">
         <span class="scan__mark is-loading"><Icon name="refresh" :size="24" /></span>
-        <p class="scan__title">正在确认登录状态…</p>
+        <h1 class="scan__title">正在确认登录状态…</h1>
         <p class="scan__sub">马上就好。</p>
         <div class="scan__sk">
           <span class="sk-line" style="width: 100%" />
@@ -130,7 +130,7 @@ onMounted(async () => {
 
       <div v-else-if="!token" class="scan__body">
         <span class="scan__mark is-warn"><Icon name="alert" :size="24" /></span>
-        <p class="scan__title">这个入班链接缺少令牌</p>
+        <h1 class="scan__title">这个入班链接缺少令牌</h1>
         <p class="scan__sub">
           链接里没有可用的邀请令牌。请重新扫描老师提供的二维码，或让老师重新生成入班链接。
         </p>
@@ -149,7 +149,7 @@ onMounted(async () => {
 
       <div v-else-if="!isLoggedIn" class="scan__body">
         <span class="scan__mark"><Icon name="mail" :size="24" /></span>
-        <p class="scan__title">老师邀请你加入班级</p>
+        <h1 class="scan__title">老师邀请你加入班级</h1>
         <p class="scan__sub">
           邀请令牌已经就绪。先登录你的学生账号，确认后才会写入班级关系；登录本身不会加入任何班级。
         </p>
@@ -169,7 +169,7 @@ onMounted(async () => {
 
       <div v-else-if="isTeacher" class="scan__body">
         <span class="scan__mark is-warn"><Icon name="user" :size="24" /></span>
-        <p class="scan__title">当前登录的是教师账号</p>
+        <h1 class="scan__title">当前登录的是教师账号</h1>
         <p class="scan__sub">
           扫码入班只面向学生账号。请退出后换成学生账号打开这个链接，教师账号不会因此加入班级。
         </p>
@@ -191,7 +191,7 @@ onMounted(async () => {
 
       <div v-else-if="result && joinedClass" class="scan__body">
         <span class="scan__mark is-success"><Icon name="check" :size="26" :stroke="2.2" /></span>
-        <p class="scan__title">{{ successTitle }}</p>
+        <h1 class="scan__title">{{ successTitle }}</h1>
         <p class="scan__sub">{{ successSub }}</p>
 
         <dl class="scan__facts">
@@ -224,7 +224,7 @@ onMounted(async () => {
 
       <div v-else class="scan__body">
         <span class="scan__mark"><Icon name="mail" :size="24" /></span>
-        <p class="scan__title">确认加入这个班级？</p>
+        <h1 class="scan__title">确认加入这个班级？</h1>
         <p class="scan__sub">
           确认后会把你的账号加入老师指定的班级。若你还没有当前学习空间，这个班级会自动成为当前班级。
         </p>
