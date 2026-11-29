@@ -82,7 +82,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/student/courses/:classId',
     name: 'student-course',
-    component: placeholder,
+    component: () => import('@/views/StudentCourseDetailView.vue'),
     meta: student('课程详情'),
   },
   {
