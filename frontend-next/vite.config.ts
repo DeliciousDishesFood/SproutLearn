@@ -6,6 +6,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 // 设计 Demo：独立端口 5274，只读代理本机后端，不接主站路由。
 const apiTarget = process.env.VITE_API_TARGET || 'http://127.0.0.1:8000'
+// MCP 网关是独立进程；AI 工作台的 tools/list 走同源 /mcp 代理，避免跨域。
+const mcpTarget = process.env.VITE_MCP_TARGET || 'http://127.0.0.1:8080'
 const emptyDemo = fileURLToPath(new URL('./src/mocks/empty.ts', import.meta.url))
 
 // 录屏用 vite preview；preview 默认不继承 server.proxy，必须显式复用。
@@ -21,6 +23,7 @@ const proxy: Record<string, ProxyOptions> = {
     },
   },
   '/health': { target: apiTarget, changeOrigin: true },
+  '/mcp': { target: mcpTarget, changeOrigin: true },
 }
 
 export default defineConfig(({ command, mode }) => {

@@ -24,10 +24,21 @@ export { notificationsApi } from './notifications'
 export { questionsApi } from './questions'
 export { knowledgeApi } from './knowledge'
 export { assistantApi, buildAssistantStreamBody } from './assistant'
+export { aiDraftsApi, aiKeysApi, buildConnectPrompt, fetchMcpTools } from './ai'
 
 export type {
   ActivityDay,
   ActivitySummary,
+  AiDraft,
+  AiDraftPayload,
+  AiDraftQuestion,
+  AiDraftStatus,
+  AiDraftType,
+  AiKey,
+  AiKeyCreated,
+  AiKeyGrant,
+  AiKeyLog,
+  AiTool,
   AskSproutPayload,
   AskSproutResult,
   AssistantHistoryItem,

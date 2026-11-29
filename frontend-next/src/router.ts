@@ -262,7 +262,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/ai-workbench',
     name: 'teacher-ai-workbench',
-    component: placeholder,
+    component: () => import('@/views/AiWorkbenchView.vue'),
     meta: teacher('AI 工作台'),
   },
   {

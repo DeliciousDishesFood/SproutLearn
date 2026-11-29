@@ -141,6 +141,93 @@ export interface ChangePasswordPayload {
   email_code?: string
 }
 
+/* ---------- AI Key / AI 草稿（M2 / M3） ---------- */
+
+export interface AiKeyGrant {
+  class_id: number
+  allow_draft: boolean
+}
+
+export interface AiKey {
+  id: number
+  key_prefix: string
+  label: string
+  scopes: string[]
+  status: number
+  last_used_at: string | null
+  expires_at: string
+}
+
+export interface AiKeyCreated {
+  id: number
+  key_prefix: string
+  key: string
+  scopes: string[]
+}
+
+export interface AiKeyLog {
+  id: number
+  entry: string
+  tool_name: string
+  status: string
+  error_code: number | null
+  confirm_result: string | null
+  degraded: boolean
+  elapsed_ms: number | null
+  scope_snapshot: string | null
+  created_at: string
+}
+
+export interface AiTool {
+  name: string
+  description: string
+  inputSchema?: {
+    properties?: Record<string, unknown>
+    required?: string[]
+  }
+}
+
+export type AiDraftType = 'import_questions' | 'create_paper' | 'publish_paper'
+export type AiDraftStatus = 'pending' | 'confirmed' | 'rejected' | 'expired' | 'failed'
+
+export interface AiDraftQuestion {
+  type: string
+  stem: string
+  options?: Array<Record<string, unknown>> | null
+  answer: unknown
+  score?: number
+}
+
+/** 三种草稿的 payload 字段并集；按 draft_type 取用。 */
+export interface AiDraftPayload {
+  class_id: number
+  questions?: AiDraftQuestion[]
+  title?: string
+  question_ids?: number[]
+  paper_id?: number
+  due_at?: string | null
+}
+
+export interface AiDraft {
+  id: number
+  draft_type: AiDraftType
+  class_id: number
+  payload: AiDraftPayload
+  preview_text: string
+  status: AiDraftStatus
+  source: string
+  created_at: string
+  expires_at: string
+  decided_at: string | null
+  error_message: string | null
+}
+
+export interface AiDraftConfirmResult {
+  already: boolean
+  draft_id: number
+  status: AiDraftStatus
+}
+
 /* ---------- 班级 / 选课 ---------- */
 
 export interface ClassListItem {
