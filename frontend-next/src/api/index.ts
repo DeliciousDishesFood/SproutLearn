@@ -73,6 +73,8 @@ export type {
   StartAttemptResult,
   StudentWorkbench,
   TeacherAttemptRow,
+  TeacherPaperBrief,
+  TeacherStudentBrief,
   TeacherWorkbench,
   TodayXp,
   WorkbenchPaper,

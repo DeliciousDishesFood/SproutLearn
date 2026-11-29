@@ -150,7 +150,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher',
     name: 'teacher-home',
-    component: placeholder,
+    component: () => import('@/views/TeacherDashboardView.vue'),
     meta: teacher('教师工作台'),
   },
   {

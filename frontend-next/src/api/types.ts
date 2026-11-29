@@ -549,6 +549,29 @@ export interface GrowthResult {
   ledger: GrowthLedgerItem[]
 }
 
+export interface TeacherPaperBrief {
+  id: number
+  title: string
+  mode: PaperMode | string
+  kind: PaperKind
+  status: string
+  question_count: number
+  total_score: number
+  duration_minutes: number
+  published_at: string | null
+  due_at: string | null
+  created_at: string
+}
+
+export interface TeacherStudentBrief {
+  student_id: number
+  student_no: string | null
+  name: string
+  xp_total: number
+  level: number
+  title: string
+}
+
 export interface TeacherWorkbench {
   class_id: number
   pending_review: number
@@ -556,9 +579,9 @@ export interface TeacherWorkbench {
   active_students: number
   average_score: number
   average_score_rate: number
-  recent_papers: unknown[]
-  top_students: unknown[]
-  top5: unknown[]
+  recent_papers: TeacherPaperBrief[]
+  top_students: TeacherStudentBrief[]
+  top5: TeacherStudentBrief[]
   activity: { date: string; answers: number; active_students: number }[]
 }
 
