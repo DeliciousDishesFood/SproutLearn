@@ -220,6 +220,47 @@ export interface ClassScores {
   average_rate: number
 }
 
+/* ---------- 题库 ---------- */
+
+export interface QuestionBank {
+  id: number
+  class_id: number
+  name: string
+  description: string | null
+  question_count: number
+  created_at: string
+  updated_at: string
+}
+
+/** 教师题库列表行：带答案与解析（学生不可见）。 */
+export interface BankQuestion {
+  id: number
+  class_id: number
+  bank_id: number | null
+  bank_name: string | null
+  type: string
+  stem: string
+  options: QuestionOption[] | null
+  answer: unknown
+  analysis: string | null
+  knowledge_tag: string | null
+  difficulty: Difficulty | null
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+export interface QuestionQuery {
+  bank_id?: number
+  type?: string
+  tag?: string
+  difficulty?: Difficulty
+  status?: string
+  keyword?: string
+  page?: number
+  page_size?: number
+}
+
 /* ---------- 试卷 ---------- */
 
 /**
@@ -296,8 +337,19 @@ export interface PaperUpdatePayload {
   due_at?: string
 }
 
+/**
+ * 实测 POST /papers/{id}/attempts 直接返回作答对象（顶层 `id`），
+ * 不是总览写的 `{attempt_id}`；已有作答时原样返回，因此也可当作“恢复”用。
+ */
 export interface StartAttemptResult {
-  attempt_id: number
+  id: number
+  attempt_id?: number
+  status?: string
+  paper_id?: number
+  questions?: QuestionItem[]
+  answers?: Record<string, unknown>
+  server_now?: string
+  remaining_seconds?: number | null
 }
 
 /* ---------- 作答 ---------- */
@@ -306,18 +358,41 @@ export interface RecentAttempt {
   attempt_id: number
   paper_id: number
   paper_title: string
-  kind: PaperKind
+  /** /attempts/mine 不返回 kind / needs_review，只保证 /me/workbench 有。 */
+  kind?: PaperKind
   total_score: number
   full_score: number
   status: string
-  needs_review: boolean
+  needs_review?: boolean
   submitted_at: string | null
 }
 
+/**
+ * /attempts/mine 行：不含 kind / needs_review（实测 2026-11-29），一律按可选处理。
+ * 教师 /papers/{id}/attempts 行另有学生字段与 needs_review_count。
+ */
 export interface AttemptListItem extends RecentAttempt {
   id: number
   started_at: string | null
   deadline_at: string | null
+  student_id?: number
+  student_no?: string | null
+  student_name?: string
+  needs_review_count?: number
+}
+
+export interface TeacherAttemptRow {
+  id: number
+  attempt_id: number
+  student_id: number
+  student_no: string | null
+  student_name: string
+  status: string
+  total_score: number
+  full_score: number
+  needs_review_count: number
+  started_at: string | null
+  submitted_at: string | null
 }
 
 export interface QuestionOption {
@@ -353,6 +428,10 @@ export interface AttemptDetail {
   attempt: AttemptInfo
   paper: { id: number; title: string; duration_minutes: number; blank_mode?: string; kind?: PaperKind }
   questions: QuestionItem[]
+  /** 已保存答案：question_id -> answer。 */
+  answers?: Record<string, unknown>
+  server_now?: string
+  remaining_seconds?: number | null
 }
 
 export interface AnswerResultRow {

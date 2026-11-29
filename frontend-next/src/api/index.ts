@@ -19,6 +19,7 @@ export { papersApi } from './papers'
 export { attemptsApi } from './attempts'
 export { workbenchApi } from './workbench'
 export { notificationsApi } from './notifications'
+export { questionsApi } from './questions'
 export { assistantApi, buildAssistantStreamBody } from './assistant'
 
 export type {
@@ -35,6 +36,7 @@ export type {
   AttemptListItem,
   AttemptResult,
   AuthResult,
+  BankQuestion,
   AuthUser,
   CaptchaResult,
   ClassDetail,
@@ -63,10 +65,14 @@ export type {
   PaperMode,
   PaperUpdatePayload,
   PendingPaper,
+  QuestionBank,
   QuestionItem,
+  QuestionQuery,
   RecentAttempt,
   Role,
+  StartAttemptResult,
   StudentWorkbench,
+  TeacherAttemptRow,
   TeacherWorkbench,
   TodayXp,
   WorkbenchPaper,

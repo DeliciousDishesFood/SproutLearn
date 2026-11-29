@@ -1,12 +1,12 @@
 import { http, unwrap } from './client'
 import type {
-  AttemptListItem,
   Paged,
   PaperCreatePayload,
   PaperDetail,
   PaperListItem,
   PaperUpdatePayload,
   StartAttemptResult,
+  TeacherAttemptRow,
 } from './types'
 
 export const papersApi = {
@@ -29,7 +29,7 @@ export const papersApi = {
 
   /** 教师作答列表。 */
   attempts: (paperId: number, params: { page?: number; page_size?: number } = {}) =>
-    unwrap<Paged<AttemptListItem>>(http.get(`/papers/${paperId}/attempts`, { params })),
+    unwrap<Paged<TeacherAttemptRow>>(http.get(`/papers/${paperId}/attempts`, { params })),
 
   /** 学生开始作答 → attempt_id；随后用 attemptsApi.detail() 取题。 */
   startAttempt: (paperId: number) =>
