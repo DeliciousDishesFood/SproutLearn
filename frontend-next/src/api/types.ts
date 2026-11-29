@@ -213,10 +213,18 @@ export interface EnrollPayload {
   roster_no?: string | null
 }
 
+/** 实测 /me/enrollments 与 /me/enrollments/qr 返回 enrollment 包裹，不是扁平字段。 */
 export interface EnrollResult {
+  enrollment: {
+    id: number
+    class_id: number
+    class_code: string | null
+    class_name: string | null
+    roster_no: string | null
+    status: number
+  }
+  activated: boolean
   already: boolean
-  class_id: number
-  course_name: string
 }
 
 export interface QrEnrollPayload {

@@ -44,7 +44,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/join/scan',
     name: 'join-scan',
-    component: placeholder,
+    component: () => import('@/views/JoinScanView.vue'),
     meta: { title: '扫码加入', public: true, bare: true },
   },
   {
