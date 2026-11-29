@@ -28,6 +28,15 @@ screenshots/
 build/
 dist/
 
+# 本地联调用 token（切勿入库/入包）
+frontend-next/.dev-token
+frontend-next/.dev-teacher-token
+.dev-token
+.dev-teacher-token
+
+# 提交压缩包产物（由 scripts/package_submission.ps1 生成）
+/*.zip
+
 # 前端
 frontend/node_modules/
 frontend/dist/
