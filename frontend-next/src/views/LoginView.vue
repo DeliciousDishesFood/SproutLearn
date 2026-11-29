@@ -279,6 +279,12 @@ onMounted(() => {
         <p class="form-foot">
           账号由老师创建。忘记密码请联系老师重置，或在绑定邮箱后自助找回。
         </p>
+
+        <p class="form-register">
+          <span>还没有账号？</span>
+          <RouterLink to="/register/student">学生注册</RouterLink>
+          <RouterLink to="/register/teacher">教师注册</RouterLink>
+        </p>
       </div>
     </section>
   </main>
@@ -757,6 +763,28 @@ onMounted(() => {
   margin-top: 4px;
   font-size: 10px;
   color: #9dab9f;
+}
+
+.form-register {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 18px 0 0;
+  font-size: 11.5px;
+  color: var(--color-ink-3);
+}
+
+.form-register span {
+  color: var(--color-ink-3);
+}
+
+.form-register a {
+  font-weight: 600;
+  color: var(--color-lime-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* ---------- 移动端 ---------- */

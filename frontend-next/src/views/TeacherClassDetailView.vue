@@ -198,6 +198,33 @@ onMounted(() => {
         <span class="class-hero__index" aria-hidden="true">CL</span>
       </header>
 
+      <nav class="class-tools reveal" style="--i: 2" aria-label="班级工具">
+        <RouterLink :to="`/teacher/classes/${classId}/banks`" class="class-tool">
+          <span class="class-tool__icon"><Icon name="layers" :size="16" /></span>
+          <span class="class-tool__main">
+            <b>题库</b>
+            <small>{{ detail.course_name }} · 导入、编辑、讲评</small>
+          </span>
+          <Icon name="chevronRight" :size="14" class="class-tool__chev" />
+        </RouterLink>
+        <RouterLink :to="`/teacher/classes/${classId}/knowledge`" class="class-tool">
+          <span class="class-tool__icon"><Icon name="book" :size="16" /></span>
+          <span class="class-tool__main">
+            <b>知识库</b>
+            <small>{{ detail.doc_count }} 份资料 · 上传与切片</small>
+          </span>
+          <Icon name="chevronRight" :size="14" class="class-tool__chev" />
+        </RouterLink>
+        <RouterLink :to="`/teacher/classes/${classId}/settings`" class="class-tool">
+          <span class="class-tool__icon"><Icon name="edit" :size="16" /></span>
+          <span class="class-tool__main">
+            <b>班级设置</b>
+            <small>名称、状态与归档</small>
+          </span>
+          <Icon name="chevronRight" :size="14" class="class-tool__chev" />
+        </RouterLink>
+      </nav>
+
       <div v-if="isArchived" class="archived-note reveal" style="--i: 2">
         <Icon name="info" :size="15" />
         这个班级已归档：学生无法继续作答，邀请码也不能重置。可在班级列表恢复。
@@ -465,6 +492,75 @@ onMounted(() => {
   letter-spacing: -0.06em;
   color: rgba(238, 245, 240, 0.04);
   pointer-events: none;
+}
+
+/* ---------- 班级工具 ---------- */
+.class-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.class-tool {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px var(--color-line-soft);
+  color: var(--color-ink);
+  transition:
+    background var(--dur),
+    box-shadow var(--dur);
+}
+
+.class-tool:hover {
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px var(--color-lime-line);
+}
+
+.class-tool__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--color-lime-wash);
+  color: var(--color-lime-deep);
+}
+
+.class-tool__main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.class-tool__main b {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.class-tool__main small {
+  overflow: hidden;
+  font-size: 10px;
+  color: var(--color-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.class-tool__chev {
+  flex: none;
+  color: var(--color-ink-3);
 }
 
 .archived-note {
@@ -914,6 +1010,10 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
+  .class-tools {
+    grid-template-columns: 1fr;
+  }
+
   .class-hero {
     padding: 24px 20px;
   }

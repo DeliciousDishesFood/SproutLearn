@@ -228,6 +228,12 @@ const routes: RouteRecordRaw[] = [
     meta: teacher('班级设置'),
   },
   {
+    path: '/teacher/papers',
+    name: 'teacher-papers-home',
+    component: () => import('@/views/TeacherPapersEntryView.vue'),
+    meta: teacher('作业与试卷'),
+  },
+  {
     path: '/teacher/papers/:paperId',
     name: 'teacher-paper',
     component: () => import('@/views/TeacherPaperDetailView.vue'),

@@ -38,17 +38,37 @@ interface NavItem {
   match: string
   hash?: string
   kind?: 'assistant'
+  /** 教师端用于把同级子页面归到同一个入口。 */
+  key?: string
+}
+
+/** 题库/知识库依赖班级上下文；班级还没加载出来时先回班级列表。 */
+function teacherClassLink(suffix: string): string {
+  const id = uiStore.currentClass.value?.id
+  return id ? `/teacher/classes/${id}${suffix}` : '/teacher/classes'
 }
 
 const nav = computed<NavItem[]>(() =>
   isTeacher.value
     ? [
-        { label: '工作台', icon: 'sun', to: '/teacher', match: '/teacher' },
-        { label: '我的班级', icon: 'book', to: '/teacher/classes', match: '/teacher/classes' },
-        { label: '通知', icon: 'mail', to: '/teacher/notifications', match: '/teacher/notifications' },
-        { label: '文档', icon: 'file', to: '/teacher/docs', match: '/teacher/docs' },
-        { label: 'AI 工作台', icon: 'sparkle', to: '/teacher/ai-workbench', match: '/teacher/ai-workbench' },
-        { label: '账号设置', icon: 'user', to: '/teacher/settings', match: '/teacher/settings' },
+        { key: 'teacher-home', label: '工作台', icon: 'sun', to: '/teacher', match: '/teacher' },
+        { key: 'teacher-classes', label: '我的班级', icon: 'book', to: '/teacher/classes', match: '/teacher/classes' },
+        { key: 'teacher-papers', label: '作业与试卷', icon: 'edit', to: '/teacher/papers', match: '/teacher/papers' },
+        { key: 'teacher-banks', label: '题库', icon: 'layers', to: teacherClassLink('/banks'), match: '/teacher/banks' },
+        {
+          key: 'teacher-knowledge',
+          label: '知识库',
+          icon: 'book',
+          to: teacherClassLink('/knowledge'),
+          match: '/teacher/knowledge',
+        },
+        {
+          key: 'teacher-notifications',
+          label: '通知',
+          icon: 'mail',
+          to: '/teacher/notifications',
+          match: '/teacher/notifications',
+        },
       ]
     : [
         { label: '工作台', icon: 'sun', to: '/student', match: '/student', hash: '' },
@@ -68,6 +88,7 @@ const nav = computed<NavItem[]>(() =>
         },
         { label: '成长', icon: 'flame', to: '/student/growth', match: '/student/growth' },
         { label: '课程', icon: 'book', to: '/student/courses', match: '/student/courses' },
+        { label: '试卷', icon: 'file', to: '/student/papers', match: '/student/papers' },
         { label: '我的', icon: 'user', to: '/student/me', match: '/student/me' },
         { label: '文档', icon: 'file', to: '/student/docs', match: '/student/docs' },
         { label: '通知', icon: 'mail', to: '/student/notifications', match: '/student/notifications' },
@@ -75,9 +96,59 @@ const nav = computed<NavItem[]>(() =>
       ],
 )
 
+/** 教师二级入口：设置/文档等不占用一级 6 项。 */
+const moreNav = computed<NavItem[]>(() =>
+  isTeacher.value
+    ? [
+        { key: 'teacher-ai-workbench', label: 'AI 工作台', icon: 'sparkle', to: '/teacher/ai-workbench', match: '/teacher/ai-workbench' },
+        { key: 'teacher-ai-drafts', label: 'AI 待办', icon: 'target', to: '/teacher/ai-drafts', match: '/teacher/ai-drafts' },
+        { key: 'teacher-docs', label: '文档', icon: 'file', to: '/teacher/docs', match: '/teacher/docs' },
+        { key: 'teacher-settings', label: '账号设置', icon: 'user', to: '/teacher/settings', match: '/teacher/settings' },
+      ]
+    : [],
+)
+
 function isActive(item: NavItem): boolean {
   if (item.kind === 'assistant') return route.query.assistant === '1'
   if (route.query.assistant === '1') return false
+
+  if (isTeacher.value) {
+    const path = route.path
+    switch (item.key) {
+      case 'teacher-home':
+        return path === '/teacher'
+      case 'teacher-classes':
+        return (
+          path === '/teacher/classes' ||
+          /^\/teacher\/classes\/\d+$/.test(path) ||
+          /^\/teacher\/classes\/\d+\/settings$/.test(path)
+        )
+      case 'teacher-papers':
+        return (
+          path === '/teacher/papers' ||
+          /^\/teacher\/classes\/\d+\/(papers|review)(\/|$)/.test(path) ||
+          path.startsWith('/teacher/papers/') ||
+          path.startsWith('/teacher/attempts/')
+        )
+      case 'teacher-banks':
+        return /^\/teacher\/classes\/\d+\/(banks|questions)(\/|$)/.test(path)
+      case 'teacher-knowledge':
+        return /^\/teacher\/classes\/\d+\/knowledge(\/|$)/.test(path)
+      case 'teacher-notifications':
+        return path.startsWith('/teacher/notifications')
+      case 'teacher-ai-workbench':
+        return path.startsWith('/teacher/ai-workbench')
+      case 'teacher-ai-drafts':
+        return path.startsWith('/teacher/ai-drafts')
+      case 'teacher-docs':
+        return path.startsWith('/teacher/docs')
+      case 'teacher-settings':
+        return path.startsWith('/teacher/settings')
+      default:
+        return path === item.match || path.startsWith(`${item.match}/`)
+    }
+  }
+
   if (item.match === '/student') {
     if (route.path !== '/student') return false
     return (item.hash ?? '') === (route.hash || '')
@@ -92,11 +163,12 @@ function isActive(item: NavItem): boolean {
   if (item.match === '/student/me') {
     return route.path === '/student/me' || route.path === '/student/profile'
   }
-  if (item.match === '/teacher') return route.path === '/teacher'
   return route.path === item.match || route.path.startsWith(`${item.match}/`)
 }
 
-const currentNav = computed(() => nav.value.find((item) => isActive(item)) ?? nav.value[0])
+const currentNav = computed(
+  () => [...nav.value, ...moreNav.value].find((item) => isActive(item)) ?? nav.value[0],
+)
 
 function currentOf(item: NavItem): 'page' | 'location' | undefined {
   if (!isActive(item)) return undefined
@@ -238,6 +310,22 @@ onBeforeUnmount(() => {
           <span class="rail__label">{{ item.label }}</span>
           <span v-if="isActive(item)" class="rail__active-dot" aria-hidden="true" />
         </RouterLink>
+
+        <template v-if="moreNav.length">
+          <p class="rail__nav-label rail__nav-label--more">更多</p>
+          <RouterLink
+            v-for="item in moreNav"
+            :key="item.label"
+            :to="item.to"
+            class="rail__link rail__link--more"
+            :class="{ 'is-active': isActive(item) }"
+            :aria-current="currentOf(item)"
+          >
+            <Icon :name="item.icon" :size="17" />
+            <span class="rail__label">{{ item.label }}</span>
+            <span v-if="isActive(item)" class="rail__active-dot" aria-hidden="true" />
+          </RouterLink>
+        </template>
       </nav>
 
       <span class="rail__spacer" />
@@ -368,6 +456,25 @@ onBeforeUnmount(() => {
                   <Icon name="check" :size="14" :stroke="2.2" />
                 </span>
               </RouterLink>
+
+              <template v-if="moreNav.length">
+                <p class="menu-nav__label">更多</p>
+                <RouterLink
+                  v-for="item in moreNav"
+                  :key="item.label"
+                  :to="item.to"
+                  class="menu-link menu-link--more"
+                  :class="{ 'is-active': isActive(item) }"
+                  :aria-current="currentOf(item)"
+                  @click="menuOpen = false"
+                >
+                  <span class="menu-link__icon"><Icon :name="item.icon" :size="18" /></span>
+                  <span class="menu-link__label">{{ item.label }}</span>
+                  <span v-if="isActive(item)" class="menu-link__check">
+                    <Icon name="check" :size="14" :stroke="2.2" />
+                  </span>
+                </RouterLink>
+              </template>
             </nav>
 
             <footer class="menu-sheet__foot">
@@ -458,6 +565,36 @@ onBeforeUnmount(() => {
 .mobile-avatar:hover {
   border-color: rgba(19, 26, 21, 0.24);
   background: #fff;
+}
+
+/* ---------- 教师二级入口 ---------- */
+.rail__nav-label--more {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(235, 245, 237, 0.08);
+}
+
+.rail__link--more {
+  height: 38px;
+}
+
+.rail__link--more .rail__label {
+  font-size: 12px;
+}
+
+.menu-nav__label {
+  margin: 12px 0 3px;
+  padding: 12px 12px 0;
+  border-top: 1px solid var(--color-line-soft);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
+}
+
+.menu-link--more {
+  min-height: 44px;
 }
 
 /* ---------- 底部抽屉菜单 ---------- */
