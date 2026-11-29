@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>青芽 SproutLearn · MCP 接入</title>
+    <meta name="description" content="青芽 SproutLearn 的 MCP 接入说明：教师创建 Key 后，外部 AI 可以只读班级数据，或生成待确认草稿。" />
+    <style>
+      :root {
+        --ink: #131a15;
+        --ink-2: #3c4a40;
+        --ink-3: #7c8a80;
+        --line: #dfe7de;
+        --lime: #9ae600;
+        --lime-wash: #f1fadf;
+        --lime-deep: #5c8500;
+        --paper: #fbfdf8;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(900px 520px at 8% -8%, rgba(154, 230, 0, 0.18), transparent 62%),
+          radial-gradient(800px 480px at 96% 12%, rgba(120, 200, 255, 0.12), transparent 60%),
+          var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        line-height: 1.7;
+      }
+      a { color: var(--lime-deep); text-decoration: underline; text-underline-offset: 2px; }
+      code {
+        font-family: var(--mono);
+        font-size: 0.88em;
+        border-radius: 5px;
+        padding: 1px 5px;
+        background: rgba(19, 26, 21, 0.06);
+      }
+      .wrap { width: min(920px, 100%); margin: 0 auto; padding: 40px 22px 72px; }
+      .brand { display: flex; align-items: center; gap: 10px; }
+      .brand__mark {
+        display: grid; place-items: center;
+        width: 38px; height: 38px;
+        border-radius: 12px;
+        background: var(--ink);
+        color: var(--lime);
+        font-size: 18px;
+      }
+      .brand__name { font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
+      .brand__sub { font-size: 10px; letter-spacing: 0.18em; color: var(--ink-3); }
+      .hero { margin-top: 46px; }
+      .eyebrow {
+        margin: 0;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        color: var(--lime-deep);
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 12px 0 0;
+        font-size: clamp(30px, 5vw, 46px);
+        line-height: 1.12;
+        letter-spacing: -0.045em;
+        font-weight: 650;
+      }
+      .lead { max-width: 680px; margin: 16px 0 0; font-size: 15px; color: var(--ink-2); }
+      .keypath {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+        margin-top: 24px;
+        border-radius: 14px;
+        padding: 14px 16px;
+        background: var(--lime-wash);
+        box-shadow: inset 0 0 0 1px rgba(92, 133, 0, 0.18);
+        font-size: 13px;
+      }
+      .keypath strong { font-weight: 650; }
+      .keypath__steps { color: var(--ink-2); }
+      .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
+      .card {
+        border-radius: 20px;
+        padding: 22px;
+        background: rgba(255, 255, 255, 0.72);
+        box-shadow:
+          inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+          inset 0 0 0 1px var(--line);
+      }
+      .card h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
+      .card p { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
+      .card dl { margin: 14px 0 0; }
+      .card dt { margin-top: 10px; font-size: 10px; letter-spacing: 0.12em; color: var(--ink-3); text-transform: uppercase; }
+      .card dd { margin: 3px 0 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+      .section { margin-top: 34px; }
+      .section h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.03em; }
+      .section > p { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
+      table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12.5px; }
+      th, td { border-bottom: 1px solid var(--line); padding: 10px 10px; text-align: left; vertical-align: top; }
+      th { font-size: 10.5px; letter-spacing: 0.1em; color: var(--ink-3); text-transform: uppercase; font-weight: 600; }
+      td code { background: transparent; padding: 0; font-size: 12px; }
+      .tone { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 10.5px; font-weight: 600; }
+      .tone--read { background: var(--lime-wash); color: var(--lime-deep); }
+      .tone--draft { background: #fff4e5; color: #9a5b00; }
+      ol.steps { margin: 14px 0 0; padding-left: 1.4em; font-size: 13px; color: var(--ink-2); }
+      ol.steps li { margin: 8px 0; }
+      pre {
+        margin: 14px 0 0;
+        overflow-x: auto;
+        border-radius: 14px;
+        padding: 16px 18px;
+        background: #17201a;
+        color: #e8f4ea;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        line-height: 1.75;
+      }
+      pre code { background: transparent; padding: 0; color: inherit; }
+      .callout {
+        margin-top: 22px;
+        border-left: 3px solid var(--lime);
+        border-radius: 0 12px 12px 0;
+        padding: 12px 16px;
+        background: rgba(154, 230, 0, 0.09);
+        font-size: 12.5px;
+        color: var(--ink-2);
+      }
+      footer { margin-top: 44px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 11.5px; color: var(--ink-3); }
+      @media (max-width: 720px) {
+        .wrap { padding: 28px 16px 56px; }
+        .cards { grid-template-columns: 1fr; }
+        .hero { margin-top: 32px; }
+        .section { margin-top: 28px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="brand">
+        <span class="brand__mark" aria-hidden="true">芽</span>
+        <span>
+          <span class="brand__name">青芽 SproutLearn</span><br />
+          <span class="brand__sub">MCP CONNECT</span>
+        </span>
+      </header>
+
+      <main>
+        <section class="hero">
+          <p class="eyebrow">Model Context Protocol · 教师授权</p>
+          <h1>青芽 SproutLearn · MCP 接入</h1>
+          <p class="lead">
+            教师授权后，外部 AI 可以读取指定班级的学习数据，或在教师确认后创建草稿。
+            所有写操作都必须由教师回到平台确认，Key 本身不能直接改数据。
+          </p>
+          <p class="keypath">
+            <strong>获取 Key</strong>
+            <span class="keypath__steps">登录平台 →「AI 工作台」→ 创建 Key；明文只显示一次</span>
+          </p>
+        </section>
+
+        <div class="cards">
+          <section class="card">
+            <h2>服务地址</h2>
+            <p>HTTP JSON-RPC 2.0，一次请求一次响应。</p>
+            <dl>
+              <dt>MCP Endpoint</dt>
+              <dd id="mcp-url">http://&lt;host&gt;:8080/mcp</dd>
+              <dt>认证头</dt>
+              <dd>X-API-Key: sk_sl_…</dd>
+              <dt>面向 Agent 的文档</dt>
+              <dd><a id="md-url" href="#">http://&lt;host&gt;:8080/connect.md</a></dd>
+            </dl>
+          </section>
+
+          <section class="card">
+            <h2>调用顺序</h2>
+            <p>固定三步，每一步都带同一个 Key。</p>
+            <dl>
+              <dt>1 / 协商</dt>
+              <dd>initialize</dd>
+              <dt>2 / 发现</dt>
+              <dd>tools/list</dd>
+              <dt>3 / 调用</dt>
+              <dd>tools/call</dd>
+            </dl>
+          </section>
+        </div>
+
+        <section class="section">
+          <h2>工具清单</h2>
+          <p>当前共 8 个：5 个只读工具 + 3 个草稿工具。以 <code>tools/list</code> 的实时返回为准。</p>
+          <table>
+            <thead>
+              <tr><th>工具</th><th>说明</th><th>类型</th><th>主要参数</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>study_overview</code></td><td>班级学习概览</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
+              <tr><td><code>wrong_questions</code></td><td>班级错题摘要</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
+              <tr><td><code>papers</code></td><td>班级试卷列表</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
+              <tr><td><code>scores</code></td><td>班级成绩汇总</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
+              <tr><td><code>knowledge_search</code></td><td>知识库检索（向量旁路）</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code> <code>query</code> <code>top_k</code></td></tr>
+              <tr><td><code>draft_import_questions</code></td><td>提议向班级导入题目</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>questions</code></td></tr>
+              <tr><td><code>draft_create_paper</code></td><td>提议组卷</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>title</code> <code>question_ids</code> <code>due_at</code></td></tr>
+              <tr><td><code>draft_publish_paper</code></td><td>提议发布试卷</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>paper_id</code> <code>due_at</code></td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="section">
+          <h2>三步接入</h2>
+          <ol class="steps">
+            <li><strong>创建 Key</strong>：教师登录平台，进入「AI 工作台」，勾选允许访问的班级；需要起草题目或试卷时选择「只读 + 起草稿」。</li>
+            <li><strong>复制提示词</strong>：把工作台给出的接入提示词中的占位符替换为刚保存的 Key；提示词本身不含 Key。</li>
+            <li><strong>粘贴给 AI</strong>：发给支持 MCP 的客户端（Claude Desktop / Cursor / Cline / 自研 Agent），先 <code>initialize</code> 再 <code>tools/list</code>，问一句「看看演示课程这周作业提交情况」验证连通。</li>
+          </ol>
+          <pre><code>curl -s http://&lt;host&gt;:8080/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'</code></pre>
+        </section>
+
+        <section class="section">
+          <h2>权限边界</h2>
+          <p>Key 只保存哈希；每次调用都会记录时间、工具、状态与范围快照。</p>
+          <ul class="steps">
+            <li><strong>只读</strong>：仅能读取授权班级的数据，不产生写入。</li>
+            <li><strong>只读 + 起草稿</strong>：可以生成 <code>draft_*</code> 草稿，但必须由教师回到「AI 待办」确认后才会落库。</li>
+            <li><strong>不能代教师确认</strong>：Key 没有确认能力，也不能修改权限范围。</li>
+            <li><strong>吊销与轮换</strong>：在「AI 工作台」随时生效，旧 Key 立即失效。</li>
+          </ul>
+          <p class="callout">
+            面向 AI Agent 的完整字段、示例与错误码，请读取
+            <a id="md-url-2" href="#">http://&lt;host&gt;:8080/connect.md</a>。文档无需 Key，也不含真实密钥。
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        青芽 SproutLearn · 外部 AI 只能读，或提议；执行权始终在教师手里。
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        var host = location.hostname || '<host>'
+        var mcp = 'http://' + host + ':8080/mcp'
+        var md = 'http://' + host + ':8080/connect.md'
+        document.getElementById('mcp-url').textContent = mcp
+        ;['md-url', 'md-url-2'].forEach(function (id) {
+          var node = document.getElementById(id)
+          if (!node) return
+          node.textContent = md
+          node.setAttribute('href', md)
+        })
+      })()
+    </script>
+  </body>
+</html>
