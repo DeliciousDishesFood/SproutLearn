@@ -193,7 +193,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/classes/:classId/questions',
     name: 'teacher-questions',
-    component: placeholder,
+    component: () => import('@/views/TeacherQuestionsView.vue'),
     meta: teacher('题目'),
   },
   {
