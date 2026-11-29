@@ -94,7 +94,16 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/student/papers',
     name: 'student-papers',
-    component: placeholder,
+    component: () => import('@/views/StudentPapersView.vue'),
+    meta: student('试卷'),
+  },
+  {
+    // 兼容旧通知深链 /student/papers/{id}，统一收敛到列表并用 ?paper= 自动打开。
+    path: '/student/papers/:paperId(\\d+)',
+    redirect: (to) => ({
+      path: '/student/papers',
+      query: { paper: String(to.params.paperId) },
+    }),
     meta: student('试卷'),
   },
   {
