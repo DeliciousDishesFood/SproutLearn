@@ -22,6 +22,7 @@ export { attemptsApi } from './attempts'
 export { workbenchApi } from './workbench'
 export { notificationsApi } from './notifications'
 export { questionsApi } from './questions'
+export { knowledgeApi } from './knowledge'
 export { assistantApi, buildAssistantStreamBody } from './assistant'
 
 export type {
@@ -54,6 +55,12 @@ export type {
   EnrollResult,
   EnrollTokenResult,
   GrowthResult,
+  KnowledgeChunk,
+  KnowledgeDoc,
+  KnowledgeDocDetail,
+  KnowledgeUploadFailure,
+  KnowledgeUploadResult,
+  KnowledgeUploadSuccess,
   LevelInfo,
   ListOnly,
   LoginPayload,
@@ -72,6 +79,7 @@ export type {
   QuestionBank,
   QuestionItem,
   QuestionQuery,
+  QuestionUpdatePayload,
   QqBindCode,
   RecentAttempt,
   Role,

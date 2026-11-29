@@ -48,6 +48,11 @@ const paths: Record<string, string> = {
   alert: 'M12 3 22 20H2L12 3Z|M12 9v5|M12 17h.01',
   copy: 'M9 9h10v10H9V9Z|M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   file: 'M6 3h8l4 4v14H6V3Z|M14 3v5h5|M9 12h6|M9 16h6',
+  edit: 'M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4Z|M14 6l4 4',
+  trash: 'M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13|M10 11v5|M14 11v5',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z|m16.5 16.5 4 4',
+  upload: 'M12 16V4|M7 9l5-5 5 5|M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
+  layers: 'm12 3 9 5-9 5-9-5 9-5Z|m3 12 9 5 9-5|m3 16 9 5 9-5',
 }
 
 const list = computed(() => (paths[props.name] ?? '').split('|').filter(Boolean))

@@ -294,6 +294,70 @@ export interface QuestionQuery {
   page_size?: number
 }
 
+/** 编辑题目只提交改动字段；被已发布试卷引用时后端仅允许 analysis。 */
+export interface QuestionUpdatePayload {
+  bank_id?: number | null
+  type?: string
+  stem?: string
+  options?: QuestionOption[] | null
+  answer?: unknown
+  analysis?: string | null
+  knowledge_tag?: string | null
+  difficulty?: Difficulty | null
+}
+
+/* ---------- 知识库 ---------- */
+
+/** status: 1 解析中 / 2 可用 / 3 解析失败。 */
+export interface KnowledgeDoc {
+  id: number
+  title: string
+  file_name: string
+  file_ext: string | null
+  file_size: number
+  status: number
+  chunk_count: number
+  page_count: number
+  error_message: string | null
+  created_at: string
+}
+
+export interface KnowledgeDocDetail extends KnowledgeDoc {
+  class_id: number
+  course_name: string
+  error_code: string | null
+}
+
+export interface KnowledgeChunk {
+  id: number
+  chunk_index: number
+  doc_name: string
+  chapter_title: string | null
+  page_no: number | null
+  char_count: number
+  content: string
+}
+
+export interface KnowledgeUploadSuccess {
+  file_name: string
+  doc_id: number
+  status: number
+  chunk_count: number
+  page_count: number
+}
+
+export interface KnowledgeUploadFailure {
+  file_name: string
+  error_code: number
+  error_message: string
+}
+
+export interface KnowledgeUploadResult {
+  total: number
+  success_list: KnowledgeUploadSuccess[]
+  fail_list: KnowledgeUploadFailure[]
+}
+
 /* ---------- 试卷 ---------- */
 
 /**
