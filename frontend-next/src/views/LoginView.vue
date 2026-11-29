@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import { authApi } from '@/api'
-import type { CaptchaResult } from '@/api/types'
+import type { AuthUser, CaptchaResult } from '@/api/types'
 import { session } from '@/lib/session'
 
+const route = useRoute()
 const router = useRouter()
 
 const form = reactive({ email: '', password: '' })
@@ -16,6 +17,43 @@ const showPassword = ref(false)
 const loading = ref(false)
 const errorText = ref('')
 const quote = { text: '不积跬步，无以至千里。', from: '荀子 · 劝学' }
+
+/**
+ * 只接受站内绝对路径，拒绝 `//evil.com`、`/login` 与外部 URL。
+ * 深链由路由守卫以 `?redirect=` 写入，登录后必须原样返回。
+ */
+function safeRedirect(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw) return null
+  if (!raw.startsWith('/') || raw.startsWith('//')) return null
+  if (raw.startsWith('/login')) return null
+  return raw
+}
+
+const redirectTarget = computed(() => safeRedirect(route.query.redirect))
+const redirectHint = computed(() => {
+  const target = redirectTarget.value
+  if (!target) return ''
+  try {
+    const url = new URL(target, window.location.origin)
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return target
+  }
+})
+
+/** 登录后的决策树：强改密 → 强绑邮箱 → 原深链 → 未入班 → 角色首页。 */
+function landingFor(user: AuthUser, target: string | null): string {
+  if (user.must_change_password) return '/account/change-password?forced=1'
+  if (user.must_bind_email) return '/account/bind-email'
+  if (target) return target
+  if (user.role === 'student') {
+    const hasClass =
+      typeof user.classes_count === 'number' ? user.classes_count > 0 : Boolean(user.class_id)
+    if (!hasClass) return '/student/no-class'
+    return '/student'
+  }
+  return '/teacher'
+}
 
 const canSubmit = computed(
   () => Boolean(form.email.trim() && form.password && captchaCode.value.trim() && captcha.value),
@@ -36,10 +74,17 @@ async function loadCaptcha(): Promise<void> {
 function friendlyError(error: unknown): string {
   const code = (error as { code?: number })?.code
   if (code === 40103) return '邮箱或密码不正确'
-  if (code === 40002) return '验证码不正确，请重新输入'
-  if (code === 42901) return '尝试次数太多，请稍等几分钟再试'
+  if (code === 40002) return '验证码不正确，已换一张，请重新输入'
+  if (code === 42901) return '尝试次数太多，请等待 5 分钟后再试'
+  if (code === 40303) return '账号已停用，请联系老师'
+  if (code === 40001) return (error as Error)?.message || '登录信息不完整，请检查后重试'
   if (code === -1) return '暂时连不上服务器，请确认后端已启动'
   return (error as Error)?.message || '登录没有完成，请重试'
+}
+
+function shouldRefreshCaptcha(error: unknown): boolean {
+  const code = (error as { code?: number })?.code
+  return code !== 42901 && code !== -1
 }
 
 async function submit(): Promise<void> {
@@ -56,24 +101,20 @@ async function submit(): Promise<void> {
 
   loading.value = true
   try {
-    await session.login({
+    const user = await session.login({
       email: form.email.trim().toLowerCase(),
       password: form.password,
       captcha_id: captcha.value.captcha_id,
       captcha_code: captchaCode.value.trim().toUpperCase(),
     })
-    await router.replace('/workbench')
+    await router.replace(landingFor(user, redirectTarget.value))
   } catch (error) {
     errorText.value = friendlyError(error)
-    await loadCaptcha()
+    captchaCode.value = ''
+    if (shouldRefreshCaptcha(error)) await loadCaptcha()
   } finally {
     loading.value = false
   }
-}
-
-async function enterDemo(): Promise<void> {
-  session.enterDemo()
-  await router.replace('/workbench')
 }
 
 onMounted(() => {
@@ -146,6 +187,10 @@ onMounted(() => {
           <p class="eyebrow">SIGN IN · 账号登录</p>
           <h2 class="form-title">欢迎回来</h2>
           <p class="form-sub">用邮箱继续你的学习空间。</p>
+          <p v-if="redirectHint" class="redirect-hint">
+            <Icon name="arrowRight" :size="13" />
+            <span>登录后回到 <b>{{ redirectHint }}</b></span>
+          </p>
         </header>
 
         <form class="form" novalidate @submit.prevent="submit">
@@ -231,16 +276,8 @@ onMounted(() => {
           </button>
         </form>
 
-        <div class="or"><span>或</span></div>
-
-        <button class="demo-btn" type="button" @click="enterDemo">
-          先看看设计演示
-          <Icon name="arrowUpRight" :size="15" />
-        </button>
-
         <p class="form-foot">
-          还没有账号？请使用老师提供的邀请码加入课程。
-          <span>此页面为独立设计 Demo，不接入主站。</span>
+          账号由老师创建。忘记密码请联系老师重置，或在绑定邮箱后自助找回。
         </p>
       </div>
     </section>
@@ -485,6 +522,30 @@ onMounted(() => {
   margin: 10px 0 0;
   font-size: 13px;
   color: var(--color-ink-2);
+}
+
+.redirect-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 13px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--color-lime-wash);
+  color: var(--color-lime-deep);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.redirect-hint svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.redirect-hint b {
+  font-weight: 600;
+  color: var(--color-ink);
+  word-break: break-all;
 }
 
 .form {

@@ -1,12 +1,20 @@
-<script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+﻿<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from './Icon.vue'
+import { assistantApi, buildAssistantStreamBody } from '@/api'
+import type { AssistantHistoryItem, AssistantQuota, Role } from '@/api/types'
+import { useSse } from '@/composables/useSse'
+import { session } from '@/lib/session'
+import { toast } from '@/composables/useToast'
 
 interface Message {
   role: 'assistant' | 'user'
   text: string
   time: string
-  demo?: boolean
+  local?: boolean
+  pending?: boolean
+  error?: boolean
+  interrupted?: boolean
 }
 
 const props = withDefaults(
@@ -14,8 +22,9 @@ const props = withDefaults(
     prefill?: string
     context?: string
     task?: string
+    classId?: number | null
   }>(),
-  { prefill: '', context: '今日任务', task: '' },
+  { prefill: '', context: '今日任务', task: '', classId: null },
 )
 
 const emit = defineEmits<{ close: [] }>()
@@ -37,39 +46,66 @@ function greeting(): string {
 const taskName = computed(() => props.task.trim())
 
 function openingFor(task: string): string {
-  const target = task ? `今天还有一份《${task}》没完成。` : '今天的作业清完了，正好适合复盘。'
+  const target = task ? `今天还有一份《${task}》没完成。` : '系统作业已经清完，正好适合复盘。'
   return `${greeting()}。${target}\n\n要我帮你把今天的复习顺序排一下，还是先讲一个最容易丢分的知识点？`
 }
 
-const HANDSHAKE_ANSWER =
-  '用一个打电话的比喻记：\n\n1. 你：「喂，听得到吗？」（SYN）\n2. 对方：「听得到，你听得到我吗？」（SYN + ACK）\n3. 你：「听得到。」（ACK）\n\n**关键在第二步**：它同时完成了「我收到了」和「我也在」两件事，所以三次就够。\n\n要不要我出 3 道小题，当场检验一下？'
+function uuidV4(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  // 非安全上下文（例如内网 http）没有 randomUUID，用随机字节生成合法 UUID v4。
+  const bytes = new Uint8Array(16)
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
 
+const conversationId = uuidV4()
 const messages = ref<Message[]>([
-  {
-    role: 'assistant',
-    text: openingFor(taskName.value),
-    time: nowTime(),
-    demo: true,
-  },
-  {
-    role: 'user',
-    text: '先讲讲三次握手，我总是记混。',
-    time: nowTime(),
-  },
-  {
-    role: 'assistant',
-    text: HANDSHAKE_ANSWER,
-    time: nowTime(),
-    demo: true,
-  },
+  { role: 'assistant', text: openingFor(taskName.value), time: nowTime(), local: true },
 ])
-
 const draft = ref('')
-const typing = ref(false)
 const body = ref<HTMLElement | null>(null)
 const input = ref<HTMLInputElement | null>(null)
+const quota = ref<AssistantQuota | null>(null)
+const quotaError = ref('')
+const cooldown = ref(0)
+const lastPrompt = ref('')
+let activeMessage: Message | null = null
+let clock: ReturnType<typeof setInterval> | null = null
 
-const prompts = ['帮我排一下今天的顺序', '三次握手怎么记？', '看看我的薄弱点']
+const sse = useSse({ url: assistantApi.streamPath })
+
+const prompts = computed(() => {
+  const base = ['帮我排一下今天的顺序', '看看我的薄弱点']
+  if (taskName.value) return [`《${taskName.value}》怎么复习`, ...base]
+  return ['看看我的薄弱点', '帮我排一下今天的顺序', '这周怎么复盘']
+})
+
+const busy = computed(
+  () => sse.status.value === 'connecting' || sse.status.value === 'streaming',
+)
+const cooldownActive = computed(() => cooldown.value > 0)
+const quotaLeft = computed(() => quota.value?.remaining ?? null)
+const canSend = computed(
+  () =>
+    !busy.value &&
+    !cooldownActive.value &&
+    (quotaLeft.value === null || quotaLeft.value > 0),
+)
+const thinkingText = computed(() => {
+  const steps = sse.thinking.value
+  return steps.length ? steps[steps.length - 1]?.text ?? '' : ''
+})
+const quotaLabel = computed(() => {
+  if (cooldownActive.value) return `冷却 ${cooldown.value}s`
+  if (quota.value) return `今日剩 ${quota.value.remaining}/${quota.value.daily_limit}`
+  if (quotaError.value) return '配额未知'
+  return '配额查询中'
+})
 
 function escapeHtml(text: string): string {
   return text
@@ -97,47 +133,144 @@ function scrollToEnd(): void {
   })
 }
 
-function replyFor(text: string): string {
-  if (/三次握手|握手/.test(text)) {
-    return HANDSHAKE_ANSWER
+/** history 最多 20 条、总字符 12000；超限时从最旧的消息开始丢弃。 */
+function buildHistory(): AssistantHistoryItem[] {
+  const rows = messages.value
+    .filter((message) => !message.local && !message.error && message.text.trim())
+    .slice(-20)
+    .map((message) => ({ role: message.role, content: message.text.trim() }))
+  let chars = rows.reduce((sum, row) => sum + row.content.length, 0)
+  while (rows.length && chars > 12000) {
+    const dropped = rows.shift()
+    chars -= dropped?.content.length ?? 0
   }
-  if (/薄弱|错题|不会/.test(text)) {
-    return '从最近 30 天的作答看，最值得先补的是 **TCP 三次握手（42%）**，其次是 **拥塞控制（58%）**。\n\n建议顺序：先用 10 分钟看握手的状态迁移，再做 5 道判断题；拥塞控制放到明天，不要一次塞太多。\n\n我可以从随堂练习里挑 5 道相关的题给你。'
+  return rows
+}
+
+async function loadQuota(): Promise<void> {
+  try {
+    const result = await assistantApi.quota()
+    quota.value = result
+    quotaError.value = ''
+    if (result.cooldown_remaining > 0) cooldown.value = result.cooldown_remaining
+  } catch (cause) {
+    quotaError.value = cause instanceof Error ? cause.message : '配额查询失败'
   }
-  if (/排|顺序|计划|先做/.test(text)) {
-    return '今天这样排更稳：\n\n**1. 先做随堂练习（30 分钟）** — 22:00 截止，先清掉有硬截止的。\n**2. 再用 10 分钟看错题** — 只回看三次握手和拥塞控制。\n**3. 第三次作业留到明天** — 明天 23:59 截止，不抢今天的注意力。\n\n开始前先关掉消息提醒，20 分钟一轮就够了。'
+}
+
+function finish(message: Message): void {
+  message.pending = false
+  const status = sse.status.value
+  const text = sse.text.value
+
+  if (status === 'done') {
+    message.text = text
+    if (!text.trim()) {
+      message.error = true
+      message.text = '助手没有返回内容，请稍后再试。'
+    }
+  } else if (status === 'aborted') {
+    message.interrupted = true
+    if (!text.trim()) message.text = '回答已停止。'
+  } else {
+    const reason = sse.failure.value?.message ?? '连接中断'
+    if (text.trim()) {
+      message.text = text
+      message.interrupted = true
+      message.error = true
+      message.text += `\n\n（${reason}，以上是已经收到的内容）`
+    } else {
+      message.text = reason
+      message.error = true
+    }
   }
-  if (/成绩|分数|得分/.test(text)) {
-    return '最近三次：网络层 **86**、概论 **78**、OSI 随堂 **64**。整体在往上走，但 OSI 那次拖了后腿。\n\n拉低分数的不是概念题，而是「分层职责」的细节判断。要不要我用一张三层对照表帮你压缩记忆？'
+
+  if (status === 'done' || status === 'aborted') {
+    cooldown.value = 10
+    void loadQuota()
   }
-  if (/谢谢|好的|收到/.test(text)) {
-    return '不客气。做完随堂练习回来找我，我帮你看错题。'
-  }
-  return '我先按今天的优先级理解：**随堂练习 > 错题回看 > 第三次作业**。\n\n如果你愿意，我可以把随堂练习里最容易错的 3 个知识点先列出来，做完再对照。'
 }
 
 async function send(text?: string): Promise<void> {
   const content = (text ?? draft.value).trim()
-  if (!content || typing.value) return
+  if (!content) return
+  if (busy.value) return
+  if (cooldownActive.value) {
+    toast.info(`再等 ${cooldown.value} 秒就能继续问`)
+    return
+  }
+  if (quota.value && quota.value.remaining <= 0) {
+    toast.warning('今天的 AI 次数已用完，明天再来')
+    return
+  }
+
+  const role = session.role.value as Role | null
+  if (!role) {
+    toast.error('登录状态异常，请重新登录')
+    return
+  }
+  if (role === 'teacher' && !props.classId) {
+    toast.warning('请先选择一个班级')
+    return
+  }
+
+  const history = buildHistory()
+  lastPrompt.value = content
   messages.value.push({ role: 'user', text: content, time: nowTime() })
+  const assistant: Message = {
+    role: 'assistant',
+    text: '',
+    time: nowTime(),
+    pending: true,
+  }
+  messages.value.push(assistant)
+  activeMessage = messages.value[messages.value.length - 1]
   draft.value = ''
-  typing.value = true
   scrollToEnd()
 
-  await new Promise((resolve) => setTimeout(resolve, 700 + Math.random() * 500))
-  messages.value.push({
-    role: 'assistant',
-    text: replyFor(content),
-    time: nowTime(),
-    demo: true,
-  })
-  typing.value = false
+  let payload
+  try {
+    payload = buildAssistantStreamBody(role, {
+      conversationId,
+      message: content,
+      history,
+      ...(role === 'teacher' ? { classId: props.classId ?? undefined } : {}),
+    })
+  } catch (cause) {
+    assistant.pending = false
+    assistant.error = true
+    assistant.text = cause instanceof Error ? cause.message : '请求参数不合法'
+    return
+  }
+
+  sse.reset()
+  await sse.start(payload as unknown as Record<string, unknown>)
+  finish(assistant)
   scrollToEnd()
+}
+
+function stop(): void {
+  if (!busy.value) return
+  sse.stop()
+}
+
+function retry(): void {
+  if (!lastPrompt.value || busy.value) return
+  void send(lastPrompt.value)
 }
 
 function usePrompt(prompt: string): void {
   void send(prompt)
 }
+
+watch(
+  () => sse.text.value,
+  (value) => {
+    if (!activeMessage) return
+    activeMessage.text = value
+    scrollToEnd()
+  },
+)
 
 watch(
   () => props.prefill,
@@ -148,12 +281,11 @@ watch(
   },
 )
 
-// 真实数据晚于组件挂载时，只更新第一条问候，不改写已有对话。
 watch(
   () => props.task,
   (task) => {
     const first = messages.value[0]
-    if (first && first.role === 'assistant' && first.demo) first.text = openingFor(task.trim())
+    if (first && first.local && messages.value.length === 1) first.text = openingFor(task.trim())
   },
 )
 
@@ -163,6 +295,15 @@ onMounted(() => {
     draft.value = props.prefill
     input.value?.focus()
   }
+  void loadQuota()
+  clock = setInterval(() => {
+    if (cooldown.value > 0) cooldown.value -= 1
+  }, 1000)
+})
+
+onBeforeUnmount(() => {
+  if (clock) clearInterval(clock)
+  sse.stop()
 })
 </script>
 
@@ -173,11 +314,17 @@ onMounted(() => {
         <span class="dock__avatar"><Icon name="leaf" :size="17" :stroke="1.9" /></span>
         <div>
           <p class="dock__name">小芽</p>
-          <p class="dock__status"><span class="dock__live" />AI 学习助手 · 在线</p>
+          <p class="dock__status">
+            <span class="dock__live" :class="{ 'is-busy': busy }" />
+            {{ busy ? '正在回答' : 'AI 学习助手 · 在线' }}
+          </p>
         </div>
       </div>
       <div class="dock__head-right">
-        <span class="chip chip--demo">DEMO 对话</span>
+        <span class="dock__quota mono" :class="{ 'is-low': quotaLeft !== null && quotaLeft <= 2 }">
+          {{ quotaLabel }}
+        </span>
+        <button v-if="busy" class="dock__stop" type="button" @click="stop">停止</button>
         <button class="dock__close" type="button" aria-label="关闭助手" @click="emit('close')">
           <Icon name="close" :size="17" />
         </button>
@@ -193,22 +340,43 @@ onMounted(() => {
       >
         <template v-if="message.role === 'assistant'">
           <p class="msg__meta">小芽 · {{ message.time }}</p>
-          <div class="msg__text" v-html="render(message.text)" />
+          <div v-if="message.text" class="msg__text" :class="{ 'is-error': message.error }" v-html="render(message.text)" />
+          <p v-if="message.interrupted" class="msg__note">
+            <Icon name="info" :size="12" />
+            回答中断，已保留收到的部分内容
+          </p>
+          <span v-if="message.pending && !message.text" class="typing" aria-label="正在回答">
+            <i /><i /><i />
+          </span>
+          <p v-if="message.pending && thinkingText" class="msg__thinking">
+            <Icon name="sparkle" :size="12" />
+            {{ thinkingText }}
+          </p>
+          <button
+            v-if="message.error && !message.pending"
+            type="button"
+            class="msg__retry"
+            @click="retry"
+          >
+            <Icon name="refresh" :size="12" />
+            重新发送
+          </button>
         </template>
         <template v-else>
           <p class="msg__bubble">{{ message.text }}</p>
         </template>
       </article>
 
-      <div v-if="typing" class="msg msg--assistant">
-        <p class="msg__meta">小芽 · 正在输入</p>
-        <span class="typing" aria-label="正在输入"><i /><i /><i /></span>
-      </div>
-
       <div class="prompts">
         <p class="prompts__label">试试这样问</p>
         <div class="prompts__row">
-          <button v-for="prompt in prompts" :key="prompt" type="button" @click="usePrompt(prompt)">
+          <button
+            v-for="prompt in prompts"
+            :key="prompt"
+            type="button"
+            :disabled="!canSend"
+            @click="usePrompt(prompt)"
+          >
             {{ prompt }}
           </button>
         </div>
@@ -231,13 +399,31 @@ onMounted(() => {
         type="text"
         placeholder="问小芽任何学习上的事…"
         aria-label="给小芽发消息"
-        :disabled="typing"
+        :disabled="busy"
       />
-      <button type="submit" class="composer__send" :disabled="!draft.trim() || typing" aria-label="发送">
+      <button
+        v-if="busy"
+        type="button"
+        class="composer__send is-stop"
+        aria-label="停止回答"
+        @click="stop"
+      >
+        <span class="composer__stop-square" />
+      </button>
+      <button
+        v-else
+        type="submit"
+        class="composer__send"
+        :disabled="!draft.trim() || !canSend"
+        aria-label="发送"
+      >
         <Icon name="send" :size="17" />
       </button>
     </form>
-    <p class="dock__note">AI 生成内容可能有误，请对照教材与老师讲评。</p>
+    <p v-if="quotaLeft === 0" class="dock__limit">
+      今天的 AI 次数已用完。自建待办与系统作业不受影响。
+    </p>
+    <p v-else class="dock__note">AI 生成内容可能有误，请对照教材与老师讲评。</p>
   </section>
 </template>
 
@@ -308,10 +494,41 @@ onMounted(() => {
   animation: pulse-dot 2.4s ease-in-out infinite;
 }
 
+.dock__live.is-busy {
+  background: var(--color-lime);
+  animation-duration: 1s;
+}
+
 .dock__head-right {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.dock__quota {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(19, 26, 21, 0.045);
+  font-size: 8.5px;
+  font-weight: 550;
+  color: var(--color-ink-3);
+  white-space: nowrap;
+}
+
+.dock__quota.is-low {
+  background: rgba(180, 85, 63, 0.09);
+  color: #8f3f2e;
+}
+
+.dock__stop {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid rgba(180, 85, 63, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 9.5px;
+  font-weight: 650;
+  color: #8f3f2e;
 }
 
 .dock__close {
@@ -354,6 +571,10 @@ onMounted(() => {
   color: #2c3530;
 }
 
+.msg__text.is-error {
+  color: #8f3f2e;
+}
+
 .msg__text :deep(p) {
   margin: 0 0 10px;
 }
@@ -366,6 +587,45 @@ onMounted(() => {
   font-weight: 650;
   color: var(--color-ink);
   background: linear-gradient(transparent 62%, var(--color-lime-line) 62%);
+}
+
+.msg__note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  font-size: 9.5px;
+  color: var(--color-ink-3);
+}
+
+.msg__thinking {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+}
+
+.msg__thinking svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--color-lime-deep);
+}
+
+.msg__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 9px;
+  padding: 6px 11px;
+  border: 1px solid rgba(19, 26, 21, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-ink-2);
 }
 
 .msg--user {
@@ -415,10 +675,14 @@ onMounted(() => {
     background var(--dur);
 }
 
-.prompts button:hover {
+.prompts button:hover:not(:disabled) {
   border-color: var(--color-ink);
   color: var(--color-ink);
   background: var(--color-paper-2);
+}
+
+.prompts button:disabled {
+  opacity: 0.42;
 }
 
 .typing {
@@ -568,12 +832,28 @@ onMounted(() => {
   cursor: default;
 }
 
-.dock__note {
+.composer__send.is-stop {
+  background: rgba(19, 26, 21, 0.08);
+}
+
+.composer__stop-square {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--color-ink);
+}
+
+.dock__note,
+.dock__limit {
   margin: 9px 0 0;
   font-size: 9.5px;
   letter-spacing: 0.02em;
   color: var(--color-ink-3);
   text-align: center;
+}
+
+.dock__limit {
+  color: #8f3f2e;
 }
 
 @media (max-width: 1100px) {

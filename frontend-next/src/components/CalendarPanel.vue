@@ -1,9 +1,18 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
 import type { CalendarEvent } from '@/lib/dashboard'
 
-const props = defineProps<{ events: CalendarEvent[] }>()
+const props = withDefaults(
+  defineProps<{
+    events: CalendarEvent[]
+    loading?: boolean
+    error?: string
+  }>(),
+  { loading: false, error: '' },
+)
+
+const emit = defineEmits<{ retry: [] }>()
 
 const today = new Date()
 today.setHours(0, 0, 0, 0)
@@ -76,9 +85,9 @@ const selectedLabel = computed(() => {
 })
 
 const selectedEvents = computed(() => eventsByDate.value.get(keyOf(selected.value)) ?? [])
-const selectedDue = computed(() => selectedEvents.value.find((event) => event.kind === 'due') ?? null)
-const selectedPractice = computed(
-  () => selectedEvents.value.find((event) => event.kind === 'practice') ?? null,
+const selectedDue = computed(() => selectedEvents.value.filter((event) => event.kind === 'due'))
+const selectedPractice = computed(() =>
+  selectedEvents.value.filter((event) => event.kind === 'practice'),
 )
 
 function move(delta: number): void {
@@ -116,8 +125,8 @@ function cellLabel(cell: {
   const date = `${cell.date.getMonth() + 1} 月 ${cell.date.getDate()} 日`
   const extras = [
     cell.isToday ? '今天' : '',
-    cell.hasDue ? '有截止任务' : '',
-    cell.hasPractice ? '有练习' : '',
+    cell.hasDue ? '有作业截止' : '',
+    cell.hasPractice ? '有作答记录' : '',
   ].filter(Boolean)
   return extras.length ? `${date}，${extras.join('，')}` : date
 }
@@ -141,7 +150,18 @@ function cellLabel(cell: {
       </div>
     </header>
 
-    <div class="cal__grid" role="grid" :aria-label="monthLabel">
+    <p v-if="error" class="cal__status" role="alert">
+      <Icon name="info" :size="12" />
+      <span>{{ error }}</span>
+      <button type="button" @click="emit('retry')">重试</button>
+    </p>
+
+    <div v-if="loading" class="cal__loading" aria-label="日历加载中">
+      <span v-for="name in weekdays" :key="name" class="cal__weekday">{{ name }}</span>
+      <i v-for="index in 42" :key="index" class="cal__skeleton" />
+    </div>
+
+    <div v-else class="cal__grid" role="grid" :aria-label="monthLabel">
       <span v-for="name in weekdays" :key="name" class="cal__weekday" role="columnheader">
         {{ name }}
       </span>
@@ -170,14 +190,22 @@ function cellLabel(cell: {
 
     <footer class="cal__foot">
       <p class="cal__foot-date">{{ selectedLabel }}</p>
-      <p v-if="selectedDue" class="cal__foot-event">
-        <span class="cal__foot-dot cal__foot-dot--due" />
-        <span>截止 · {{ selectedDue.label }}</span>
-      </p>
-      <p v-else-if="selectedPractice" class="cal__foot-event">
-        <span class="cal__foot-dot cal__foot-dot--practice" />
-        <span>练习 · {{ selectedPractice.label }}</span>
-      </p>
+
+      <template v-if="selectedEvents.length">
+        <p v-for="event in selectedDue.slice(0, 2)" :key="`due-${event.id ?? event.label}`" class="cal__foot-event">
+          <span class="cal__foot-dot cal__foot-dot--due" />
+          <span><b>截止：</b>{{ event.label }}</span>
+        </p>
+        <p
+          v-for="event in selectedPractice.slice(0, 2)"
+          :key="`practice-${event.id ?? event.label}`"
+          class="cal__foot-event"
+        >
+          <span class="cal__foot-ring" />
+          <span><b>完成：</b>{{ event.label }}</span>
+        </p>
+      </template>
+      <p v-else-if="loading" class="cal__foot-event is-empty">正在读取截止日与练习记录…</p>
       <p v-else class="cal__foot-event is-empty">没有安排，适合轻松复盘。</p>
     </footer>
   </section>
@@ -255,7 +283,37 @@ function cellLabel(cell: {
   color: var(--color-lime-deep);
 }
 
-.cal__grid {
+.cal__status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(180, 85, 63, 0.07);
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: #8f3f2e;
+}
+
+.cal__status span {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal__status button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 9.5px;
+  font-weight: 650;
+  color: #8f3f2e;
+  text-decoration: underline;
+}
+
+.cal__grid,
+.cal__loading {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
@@ -269,6 +327,20 @@ function cellLabel(cell: {
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--color-ink-3);
+}
+
+.cal__skeleton {
+  display: block;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(19, 26, 21, 0.045);
+  animation: cal-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes cal-pulse {
+  50% {
+    background: rgba(19, 26, 21, 0.075);
+  }
 }
 
 .cal__day {
@@ -335,24 +407,24 @@ function cellLabel(cell: {
 .cal__dots {
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 4px;
+  gap: 3px;
+  height: 5px;
 }
 
-.cal__dot {
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 50%;
-}
-
+/* 截止：实心黑点；作答：灰色空心圈；两者同现时并列。 */
 .cal__dot--due {
   width: 5px;
   height: 5px;
+  border-radius: 50%;
   background: var(--color-ink);
 }
 
 .cal__dot--practice {
-  background: rgba(154, 230, 0, 0.85);
+  width: 5px;
+  height: 5px;
+  border: 1px solid rgba(19, 26, 21, 0.34);
+  border-radius: 50%;
+  background: transparent;
 }
 
 .cal__foot {
@@ -390,6 +462,11 @@ function cellLabel(cell: {
   -webkit-box-orient: vertical;
 }
 
+.cal__foot-event b {
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
 .cal__foot-event.is-empty {
   display: block;
   color: var(--color-ink-3);
@@ -407,7 +484,23 @@ function cellLabel(cell: {
   background: var(--color-ink);
 }
 
-.cal__foot-dot--practice {
-  background: var(--color-lime-deep);
+.cal__foot-ring {
+  flex: none;
+  width: 4px;
+  height: 4px;
+  margin-top: 6px;
+  border: 1px solid rgba(19, 26, 21, 0.38);
+  border-radius: 50%;
+}
+
+@media (max-width: 760px) {
+  .cal__day,
+  .cal__skeleton {
+    height: 42px;
+  }
+
+  .cal__day {
+    font-size: 12px;
+  }
 }
 </style>

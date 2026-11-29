@@ -6,28 +6,51 @@ import Sparkline from '@/components/Sparkline.vue'
 import AssistantDock from '@/components/AssistantDock.vue'
 import TodayTodos from '@/components/TodayTodos.vue'
 import CalendarPanel from '@/components/CalendarPanel.vue'
-import Heatmap from '@/components/Heatmap.vue'
-import { workbenchApi } from '@/api'
-import type { ActivityDay, PendingPaper, RecentAttempt, StudentWorkbench } from '@/api/types'
+import TrendChart from '@/components/TrendChart.vue'
+import { attemptsApi, classesApi, workbenchApi } from '@/api'
+import type {
+  ActivityDay,
+  AttemptListItem,
+  PaperListItem,
+  PendingPaper,
+  RecentAttempt,
+  StudentWorkbench,
+} from '@/api/types'
 import { session } from '@/lib/session'
-import { DEMO_ACTIVITY, DEMO_WORKBENCH } from '@/lib/demo'
-import type { CalendarEvent, TodoItem } from '@/lib/dashboard'
+import {
+  dateKey,
+  dayOffset,
+  dueClock,
+  dueLabel,
+  remainingLabel,
+  startOfToday,
+  type CalendarEvent,
+} from '@/lib/dashboard'
 import { useCountUp } from '@/lib/useCountUp'
 
 const route = useRoute()
 const router = useRouter()
 
 const loading = ref(true)
-const isDemo = ref(true)
-const data = ref<StudentWorkbench>(structuredClone(DEMO_WORKBENCH))
-const activity = ref<ActivityDay[]>([...DEMO_WORKBENCH.activity])
+const errorText = ref('')
+const data = ref<StudentWorkbench | null>(null)
+const activity = ref<ActivityDay[]>([])
+const paperList = ref<PaperListItem[]>([])
+const myAttempts = ref<AttemptListItem[]>([])
+const calendarLoading = ref(true)
+const calendarError = ref('')
+const trendLoading = ref(true)
+const trendError = ref('')
 
 const assistantOpen = ref(false)
 const prefill = ref('')
+let requestSeq = 0
+
+const classId = computed(() => data.value?.student.class_id ?? session.activeClassId.value ?? null)
 
 /** 姓名：三字名取后两字，其余原样。 */
 const displayName = computed(() => {
-  const name = session.user.value?.name ?? data.value.student.name ?? '同学'
+  const name = session.user.value?.name ?? data.value?.student.name ?? '同学'
   return name.length === 3 ? name.slice(1) : name
 })
 
@@ -46,57 +69,34 @@ const greetingWord = computed(() => {
   return '晚上好'
 })
 
-const pending = computed<PendingPaper[]>(() => data.value.pending ?? [])
+const pending = computed<PendingPaper[]>(
+  () => data.value?.pending ?? data.value?.pending_papers ?? [],
+)
 const primary = computed<PendingPaper | null>(() => pending.value[0] ?? null)
 const secondary = computed<PendingPaper[]>(() => pending.value.slice(1, 3))
-const recent = computed<RecentAttempt[]>(() => data.value.recent ?? [])
-const level = computed(() => data.value.level ?? DEMO_WORKBENCH.level)
-const streak = computed(() => data.value.streak_days ?? 0)
+const recent = computed<RecentAttempt[]>(
+  () => data.value?.recent ?? data.value?.recent_scores ?? [],
+)
+const level = computed(
+  () =>
+    data.value?.level ?? {
+      level: 1,
+      title: '新芽',
+      min_xp: 0,
+      next_level: null,
+      next_min_xp: null,
+      xp_to_next: null,
+      progress_pct: 0,
+    },
+)
+const streak = computed(() => data.value?.streak_days ?? 0)
 
-const { value: todayXp, run: runTodayXp } = useCountUp(() => data.value.today_xp ?? 0)
+const { value: todayXp, run: runTodayXp } = useCountUp(() => data.value?.today_xp ?? 0)
 
-/* ---------- 截止时间 ---------- */
-function startOfToday(): number {
-  const date = new Date()
-  date.setHours(0, 0, 0, 0)
-  return date.getTime()
-}
-
-function dayOffset(iso: string): number {
-  const target = new Date(iso)
-  target.setHours(0, 0, 0, 0)
-  return Math.round((target.getTime() - startOfToday()) / 86400000)
-}
-
-function dueClock(iso?: string | null): string {
-  if (!iso) return '不限时'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '不限时'
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-}
-
-function dueLabel(iso?: string | null): string {
-  if (!iso) return '不限时'
-  const offset = dayOffset(iso)
-  if (offset < 0) return `已过 ${-offset} 天`
-  if (offset === 0) return `今天 ${dueClock(iso)} 截止`
-  if (offset === 1) return `明天 ${dueClock(iso)} 截止`
-  const date = new Date(iso)
-  return `${date.getMonth() + 1}/${date.getDate()} ${dueClock(iso)} 截止`
-}
-
-function remainingLabel(iso?: string | null): string {
-  if (!iso) return '自定节奏'
-  const diff = new Date(iso).getTime() - Date.now()
-  if (Number.isNaN(diff)) return '自定节奏'
-  if (diff <= 0) return '已截止'
-  const hours = Math.floor(diff / 3600000)
-  const minutes = Math.floor((diff % 3600000) / 60000)
-  if (hours >= 24) {
-    const days = Math.floor(hours / 24)
-    return `${days} 天 ${hours % 24} 小时`
-  }
-  return `${hours} 小时 ${minutes} 分`
+function paperHref(paper: PendingPaper): string {
+  return classId.value
+    ? `/student/courses/${classId.value}/homework?paper=${paper.id}`
+    : '/student/courses'
 }
 
 const primaryUrgent = computed(() => {
@@ -106,30 +106,56 @@ const primaryUrgent = computed(() => {
   return diff > 0 && diff < 12 * 3600000
 })
 
-/* ---------- 日历 / 待办 / 节奏 ---------- */
-function keyOf(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate(),
-  ).padStart(2, '0')}`
+/* ---------- 学习趋势（近 7 天） ---------- */
+interface TrendPoint {
+  date: string
+  label: string
+  answers: number
+  score: number | null
 }
 
-const heatTotal = computed(() => {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const dow = (today.getDay() + 6) % 7
-  const start = new Date(today)
-  start.setDate(start.getDate() - (77 + dow))
+const activityMap = computed(
+  () => new Map(activity.value.map((day) => [day.date, Math.max(0, day.answers ?? 0)])),
+)
 
-  const dayMap = new Map(activity.value.map((day) => [day.date, day.answers ?? 0]))
-  let total = 0
-  for (let index = 0; index < 84; index += 1) {
-    const date = new Date(start)
-    date.setDate(date.getDate() + index)
-    if (date.getTime() > today.getTime()) break
-    total += dayMap.get(keyOf(date)) ?? 0
+/** 当前班试卷 id：/attempts/mine 可能跨班，得分率只统计当前班试卷。 */
+const currentPaperIds = computed(() => new Set(paperList.value.map((paper) => paper.id)))
+
+/** 按提交日期聚合得分率；只统计当前班、有满分的真实作答。 */
+const scoreMap = computed(() => {
+  const map = new Map<string, { score: number; full: number; count: number }>()
+  const ids = currentPaperIds.value
+  for (const attempt of myAttempts.value) {
+    if (!attempt.submitted_at || attempt.full_score <= 0) continue
+    if (ids.size && !ids.has(attempt.paper_id)) continue
+    const key = dateKey(new Date(attempt.submitted_at))
+    const row = map.get(key) ?? { score: 0, full: 0, count: 0 }
+    row.score += attempt.total_score
+    row.full += attempt.full_score
+    row.count += 1
+    map.set(key, row)
   }
-  return total
+  return map
 })
+
+const trendPoints = computed<TrendPoint[]>(() => {
+  const today = startOfToday()
+  const weekday = ['日', '一', '二', '三', '四', '五', '六']
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today)
+    date.setDate(date.getDate() - (6 - index))
+    const key = dateKey(date)
+    const scoreRow = scoreMap.value.get(key)
+    return {
+      date: key,
+      label: index === 6 ? '今天' : `周${weekday[date.getDay()]}`,
+      answers: activityMap.value.get(key) ?? 0,
+      score: scoreRow && scoreRow.full > 0 ? (scoreRow.score / scoreRow.full) * 100 : null,
+    }
+  })
+})
+
+const weekTotal = computed(() => trendPoints.value.reduce((sum, point) => sum + point.answers, 0))
 
 const avgScore = computed(() => {
   const valid = recent.value.filter((item) => item.full_score > 0)
@@ -138,71 +164,39 @@ const avgScore = computed(() => {
     (valid.reduce((sum, item) => sum + item.total_score / item.full_score, 0) / valid.length) * 100,
   )
 })
+
 const scoreSeries = computed(() =>
-  [...recent.value]
-    .reverse()
-    .filter((item) => item.full_score > 0)
+  [...myAttempts.value]
+    .filter((item) => item.submitted_at && item.full_score > 0)
+    .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))
+    .slice(-8)
     .map((item) => Math.round((item.total_score / item.full_score) * 100)),
 )
 
-function kindLabel(kind: PendingPaper['kind']): string {
-  if (kind === 'practice') return '随堂练习'
-  if (kind === 'exam') return '考试'
-  return '作业'
-}
-
-const todoItems = computed<TodoItem[]>(() => {
-  const items: TodoItem[] = pending.value.slice(0, 3).map((paper, index) => ({
-    id: `paper-${paper.id}`,
-    title: paper.title,
-    meta: `${kindLabel(paper.kind)} · ${paper.question_count} 题${
-      paper.due_at ? ` · ${dueLabel(paper.due_at).replace(' 截止', '')}` : ''
-    }`,
-    tag: index === 0 ? '进行中' : paper.kind === 'homework' ? '作业' : '练习',
-    tone: index === 0 ? 'focus' : 'normal',
-    href: '/course/96',
-  }))
-
-  const latest = recent.value[0]
-  if (latest) {
-    items.push({
-      id: 'review-latest',
-      title: `复盘《${latest.paper_title}》`,
-      meta: '小芽建议 · 10 分钟',
-      tag: '复盘',
-      tone: 'suggest',
-    })
-  }
-
-  if (items.length < 4) {
-    items.push({
-      id: 'review-weak',
-      title: '回看三次握手的状态迁移',
-      meta: '薄弱点 · 10 分钟',
-      tag: '建议',
-      tone: 'suggest',
-      demo: true,
-    })
-  }
-
-  return items.slice(0, 4)
-})
-
+/* ---------- 日历事件 ---------- */
 const calendarEvents = computed<CalendarEvent[]>(() => {
   const events: CalendarEvent[] = []
-  for (const day of activity.value) {
-    if ((day.answers ?? 0) > 0) {
-      events.push({ date: day.date, label: `${day.answers} 题`, kind: 'practice' })
-    }
-  }
-  for (const paper of pending.value) {
-    if (!paper.due_at) continue
-    const date = new Date(paper.due_at)
+  for (const paper of paperList.value) {
+    // 月历截止日只认 /classes/{cid}/papers 的 due_at_utc，不从 pending 的无时区字段推断。
+    if (!paper.due_at_utc) continue
+    const date = new Date(paper.due_at_utc)
     if (Number.isNaN(date.getTime())) continue
     events.push({
-      date: keyOf(date),
-      label: `${paper.title} · ${dueClock(paper.due_at)}`,
+      id: `paper-${paper.id}`,
+      date: dateKey(date),
+      label: paper.title,
+      meta: dueClock(paper.due_at_utc),
       kind: 'due',
+    })
+  }
+  for (const day of activity.value) {
+    if ((day.answers ?? 0) <= 0) continue
+    events.push({
+      id: `practice-${day.date}`,
+      date: day.date,
+      label: `${day.answers} 题`,
+      meta: day.xp ? `+${day.xp} XP` : '',
+      kind: 'practice',
     })
   }
   return events
@@ -234,53 +228,86 @@ function scoreOf(item: RecentAttempt): number {
 
 /* ---------- 数据加载 ---------- */
 function validWorkbench(value: StudentWorkbench): boolean {
-  return Boolean(value && value.student && Array.isArray(value.pending) && Array.isArray(value.recent))
+  return Boolean(value && value.student)
 }
 
-onMounted(async () => {
-  if (session.state.demo || !session.state.token) {
+function messageOf(cause: unknown, fallback: string): string {
+  const code = (cause as { code?: number })?.code
+  if (code === 40302) return '这个班级不是当前激活班，请先切换班级'
+  if (code === 40305 || code === 40916) return '还没有可用的班级，请先加入班级'
+  if (code === -1) return '暂时连不上服务器，请确认后端已启动'
+  return cause instanceof Error && cause.message ? cause.message : fallback
+}
+
+async function load(): Promise<void> {
+  const seq = ++requestSeq
+  loading.value = true
+  errorText.value = ''
+  calendarLoading.value = true
+  trendLoading.value = true
+  calendarError.value = ''
+  trendError.value = ''
+
+  let result: StudentWorkbench
+  try {
+    result = await workbenchApi.student()
+    if (seq !== requestSeq) return
+    if (!validWorkbench(result)) throw new Error('工作台数据格式不正确')
+  } catch (cause) {
+    if (seq !== requestSeq) return
+    data.value = null
+    activity.value = []
+    paperList.value = []
+    myAttempts.value = []
+    errorText.value = messageOf(cause, '工作台加载失败')
     loading.value = false
-    isDemo.value = true
-    runTodayXp()
-    openFromQuery()
+    calendarLoading.value = false
+    trendLoading.value = false
+    calendarError.value = errorText.value
+    trendError.value = errorText.value
     return
   }
 
-  try {
-    const result = await workbenchApi.student()
-    if (validWorkbench(result)) {
-      data.value = result
-      isDemo.value = false
-      activity.value = result.activity?.length ? result.activity : []
+  data.value = result
+  activity.value = Array.isArray(result.activity) ? result.activity : []
+  loading.value = false
+  runTodayXp()
 
-      if (activity.value.length < 84) {
-        try {
-          const summary = await workbenchApi.activity(12)
-          const items = summary.items ?? []
-          if (items.length) {
-            activity.value = items
-          } else if (!activity.value.length) {
-            activity.value = [...DEMO_ACTIVITY]
-            isDemo.value = true
-          }
-        } catch {
-          if (!activity.value.length) {
-            activity.value = [...DEMO_ACTIVITY]
-            isDemo.value = true
-          }
-        }
-      }
-    }
-  } catch {
-    data.value = structuredClone(DEMO_WORKBENCH)
-    activity.value = [...DEMO_ACTIVITY]
-    isDemo.value = true
-  } finally {
-    loading.value = false
-    runTodayXp()
-    openFromQuery()
+  const cid = result.student.class_id ?? session.activeClassId.value ?? null
+  const [papers, attempts] = await Promise.allSettled([
+    cid ? classesApi.papers(cid, 100) : Promise.resolve({ total: 0, page: 1, page_size: 100, list: [] }),
+    attemptsApi.mine({ page: 1, page_size: 50 }),
+  ])
+  if (seq !== requestSeq) return
+
+  if (papers.status === 'fulfilled') {
+    paperList.value = papers.value.list ?? []
+  } else {
+    paperList.value = []
+    calendarError.value = messageOf(papers.reason, '截止日加载失败')
   }
+  calendarLoading.value = false
+
+  if (attempts.status === 'fulfilled') {
+    myAttempts.value = attempts.value.list ?? []
+  } else {
+    myAttempts.value = []
+    trendError.value = messageOf(attempts.reason, '得分率加载失败')
+  }
+  trendLoading.value = false
+}
+
+onMounted(() => {
+  void load()
+  openFromQuery()
 })
+
+watch(
+  () => session.activeClassId.value,
+  () => {
+    void load()
+  },
+)
 
 /* ---------- 助手 ---------- */
 function openAssistant(question = ''): void {
@@ -299,7 +326,7 @@ function openFromQuery(): void {
 function closeAssistant(): void {
   assistantOpen.value = false
   if (route.query.assistant || route.query.ask) {
-    void router.replace({ path: '/workbench' })
+    void router.replace({ path: '/student' })
   }
 }
 
@@ -378,112 +405,166 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <template v-if="loading">
-          <div class="skeleton-block" />
-          <div class="skeleton-block skeleton-block--today" />
-          <div class="skeleton-block skeleton-block--chart" />
-        </template>
-
-        <template v-else>
-          <!-- 视觉块 1：今天只做一件事 -->
-          <section class="hero reveal" style="--i: 1" aria-labelledby="today-task">
-            <div class="hero__top">
-              <p class="hero__label">
-                <span class="hero__pulse" />
-                {{ primaryUrgent ? 'NEXT UP · 今天截止' : 'NEXT UP · 下一步' }}
-              </p>
-              <p v-if="isDemo" class="chip chip--demo">DEMO 数据</p>
-            </div>
-
-            <template v-if="primary">
-              <div class="hero__body">
-                <div class="hero__main">
-                  <h2 id="today-task" class="hero__title">{{ primary.title }}</h2>
-                  <p class="hero__meta">
-                    <span>{{ primary.question_count }} 题</span>
-                    <span class="hero__sep">/</span>
-                    <span>{{ primary.duration_minutes ? `约 ${primary.duration_minutes} 分钟` : '不限时' }}</span>
-                    <span class="hero__sep">/</span>
-                    <span>{{ primary.total_score }} 分</span>
-                  </p>
-                  <p class="hero__due">
-                    <Icon name="clock" :size="14" />
-                    {{ dueLabel(primary.due_at) }}
-                  </p>
-                </div>
-
-                <div class="hero__side">
-                  <p class="hero__remain-label">距离截止还有</p>
-                  <p class="hero__remain mono">{{ remainingLabel(primary.due_at) }}</p>
-                  <RouterLink to="/course/96" class="btn btn--ink hero__cta">
-                    开始作答
-                    <Icon name="arrowRight" :size="15" />
-                  </RouterLink>
-                </div>
-              </div>
-
-              <div v-if="secondary.length" class="hero__next">
-                <span class="hero__next-label">之后</span>
-                <div class="hero__next-list">
-                  <RouterLink
-                    v-for="item in secondary"
-                    :key="item.id"
-                    to="/course/96"
-                    class="hero__next-row"
-                  >
-                    <span class="hero__next-title">{{ item.title }}</span>
-                    <span class="hero__next-due">{{ dueLabel(item.due_at) }}</span>
-                    <Icon name="arrowUpRight" :size="14" />
-                  </RouterLink>
-                </div>
-              </div>
-            </template>
-
-            <div v-else class="hero__empty">
-              <p class="hero__empty-title">今天的作业清完了。</p>
-              <p class="hero__empty-sub">去课程里看看有没有想提前做的练习，或者让小芽帮你复盘。</p>
-              <button class="btn btn--ink btn--sm" type="button" @click="openAssistant('帮我复盘一下这周')">
-                和小芽复盘
-                <Icon name="sparkle" :size="14" />
-              </button>
-            </div>
-
-            <span class="hero__index" aria-hidden="true">01</span>
-          </section>
-
-          <!-- 视觉块 2：今日待办 + 月历，同一行里同时回答“做什么”和“哪天做” -->
-          <div id="today" class="today-grid">
-            <TodayTodos :items="todoItems" class="reveal" style="--i: 2" @ask="openAssistant" />
-            <CalendarPanel :events="calendarEvents" class="reveal" style="--i: 2" />
+        <!-- 视觉块 1：今天只做一件事 -->
+        <section class="hero reveal" style="--i: 1" aria-labelledby="today-task">
+          <div class="hero__top">
+            <p class="hero__label">
+              <span class="hero__pulse" />
+              {{ primaryUrgent ? 'NEXT UP · 今天截止' : 'NEXT UP · 下一步' }}
+            </p>
+            <p v-if="!loading && !errorText" class="hero__live">
+              <span />今日 +{{ todayXp }} XP
+            </p>
           </div>
 
-          <!-- 视觉块 3：12 周节奏 + 最近成绩（同一块玻璃里看长期与当下） -->
-          <section
-            id="momentum"
-            class="momentum panel-glass reveal"
-            style="--i: 3"
-            aria-labelledby="momentum-title"
-          >
-            <div class="section-head">
-              <div>
-                <p class="eyebrow">MOMENTUM · 近 12 周</p>
-                <h2 id="momentum-title" class="section-title">
-                  你练了 <span class="section-em">{{ heatTotal }}</span> 题，节奏在回来。
-                </h2>
+          <div v-if="loading" class="hero__loading" aria-label="今日任务加载中">
+            <span class="hero__sk hero__sk--title" />
+            <span class="hero__sk hero__sk--meta" />
+            <span class="hero__sk hero__sk--meta is-short" />
+          </div>
+
+          <div v-else-if="errorText" class="region-error" role="alert">
+            <p class="region-error__title">工作台没有加载出来</p>
+            <p class="region-error__sub">{{ errorText }}</p>
+            <button type="button" class="region-error__btn" @click="load">
+              <Icon name="refresh" :size="14" />
+              重新加载
+            </button>
+          </div>
+
+          <template v-else-if="primary">
+            <div class="hero__body">
+              <div class="hero__main">
+                <h2 id="today-task" class="hero__title">{{ primary.title }}</h2>
+                <p class="hero__meta">
+                  <span>{{ primary.question_count }} 题</span>
+                  <span class="hero__sep">/</span>
+                  <span>{{ primary.duration_minutes ? `约 ${primary.duration_minutes} 分钟` : '不限时' }}</span>
+                  <span class="hero__sep">/</span>
+                  <span>{{ primary.total_score }} 分</span>
+                </p>
+                <p class="hero__due">
+                  <Icon name="clock" :size="14" />
+                  {{ dueLabel(primary.due_at) }}
+                </p>
               </div>
-              <div class="momentum__score">
-                <div>
-                  <p class="momentum__score-value mono">
-                    {{ avgScore ?? '—' }}<em v-if="avgScore">%</em>
-                  </p>
-                  <p class="momentum__score-label">最近得分率</p>
-                </div>
-                <Sparkline v-if="scoreSeries.length >= 2" :values="scoreSeries" :width="94" :height="34" />
+
+              <div class="hero__side">
+                <p class="hero__remain-label">距离截止还有</p>
+                <p class="hero__remain mono">{{ remainingLabel(primary.due_at) }}</p>
+                <RouterLink :to="paperHref(primary)" class="btn btn--ink hero__cta">
+                  开始作答
+                  <Icon name="arrowRight" :size="15" />
+                </RouterLink>
               </div>
             </div>
 
+            <div v-if="secondary.length" class="hero__next">
+              <span class="hero__next-label">之后</span>
+              <div class="hero__next-list">
+                <RouterLink
+                  v-for="item in secondary"
+                  :key="item.id"
+                  :to="paperHref(item)"
+                  class="hero__next-row"
+                >
+                  <span class="hero__next-title">{{ item.title }}</span>
+                  <span class="hero__next-due">{{ dueLabel(item.due_at) }}</span>
+                  <Icon name="arrowUpRight" :size="14" />
+                </RouterLink>
+              </div>
+            </div>
+          </template>
+
+          <div v-else class="hero__empty">
+            <p class="hero__empty-title">今天的作业清完了。</p>
+            <p class="hero__empty-sub">去课程里看看有没有想提前做的练习，或者让小芽帮你复盘。</p>
+            <button class="btn btn--ink btn--sm" type="button" @click="openAssistant('帮我复盘一下这周')">
+              和小芽复盘
+              <Icon name="sparkle" :size="14" />
+            </button>
+          </div>
+
+          <span class="hero__index" aria-hidden="true">01</span>
+        </section>
+
+        <!-- 视觉块 2：今日待办 + 月历，同一行里同时回答“做什么”和“哪天做” -->
+        <div id="today" class="today-grid">
+          <TodayTodos
+            :papers="pending"
+            :class-id="classId"
+            :uid="session.user.value?.id ?? null"
+            :loading="loading"
+            :error="errorText"
+            class="reveal"
+            style="--i: 2"
+            @ask="openAssistant"
+            @retry="load"
+          />
+          <CalendarPanel
+            :events="calendarEvents"
+            :loading="loading || calendarLoading"
+            :error="errorText || calendarError"
+            class="reveal"
+            style="--i: 2"
+            @retry="load"
+          />
+        </div>
+
+        <!-- 视觉块 3：近 7 天趋势 + 最近成绩（同一块玻璃里看当下与近况） -->
+        <section
+          id="momentum"
+          class="momentum panel-glass reveal"
+          style="--i: 3"
+          aria-labelledby="momentum-title"
+        >
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">MOMENTUM · 近 7 天</p>
+              <h2 id="momentum-title" class="section-title">
+                <template v-if="loading">正在读取你的学习记录…</template>
+                <template v-else-if="errorText">学习趋势暂时不可用。</template>
+                <template v-else-if="weekTotal === 0">
+                  这周还没有练习记录，先开一份。
+                </template>
+                <template v-else>
+                  你练了 <span class="section-em">{{ weekTotal }}</span> 题，节奏在回来。
+                </template>
+              </h2>
+            </div>
+            <div v-if="!loading && !errorText" class="momentum__score">
+              <div>
+                <p class="momentum__score-value mono">
+                  {{ avgScore ?? '—' }}<em v-if="avgScore">%</em>
+                </p>
+                <p class="momentum__score-label">最近得分率</p>
+              </div>
+              <Sparkline v-if="scoreSeries.length >= 2" :values="scoreSeries" :width="94" :height="34" />
+            </div>
+          </div>
+
+          <div v-if="loading" class="trend-skeleton" aria-label="学习趋势加载中">
+            <span v-for="index in 7" :key="index" :style="{ height: `${24 + ((index * 17) % 66)}px` }" />
+          </div>
+
+          <div v-else-if="errorText" class="region-error region-error--inline" role="alert">
+            <p class="region-error__title">趋势数据没有加载出来</p>
+            <p class="region-error__sub">{{ errorText }}</p>
+            <button type="button" class="region-error__btn" @click="load">
+              <Icon name="refresh" :size="14" />
+              重新加载
+            </button>
+          </div>
+
+          <template v-else>
+            <p v-if="trendLoading" class="region-inline-note">正在读取最近得分率…</p>
+            <p v-else-if="trendError" class="region-inline-note is-error">
+              得分率加载失败：{{ trendError }}
+              <button type="button" @click="load">重试</button>
+            </p>
+
             <div class="momentum__grid">
-              <Heatmap :days="activity" :streak="streak" :today-xp="todayXp" />
+              <TrendChart :points="trendPoints" :height="196" />
 
               <div class="recent">
                 <p class="recent__label">最近成绩</p>
@@ -506,19 +587,19 @@ onBeforeUnmount(() => {
                   </li>
                   <li v-if="!recent.length" class="recent__empty">还没有成绩，先完成第一份练习。</li>
                 </ol>
-                <RouterLink to="/course/96" class="text-link recent__all">
+                <RouterLink :to="classId ? `/student/courses/${classId}/homework` : '/student/courses'" class="text-link recent__all">
                   看全部作业
                   <Icon name="arrowRight" :size="13" />
                 </RouterLink>
               </div>
             </div>
-          </section>
+          </template>
+        </section>
 
-          <p class="wb-note reveal" style="--i: 4">
-            <span class="dot" />
-            {{ isDemo ? '页面为设计 Demo：真实登录后优先读取 /me/workbench，缺失字段用标注 DEMO 的占位数据补齐。' : '以上数据来自你的真实学习记录。' }}
-          </p>
-        </template>
+        <p v-if="!loading" class="wb-note reveal" style="--i: 4">
+          <span class="dot" />
+          以上数据来自你的真实学习记录；截止日来自当前班级试卷的 due_at_utc，作答节奏来自 /me/workbench 的 activity。
+        </p>
       </div>
 
       <aside class="wb-dock">
@@ -526,6 +607,7 @@ onBeforeUnmount(() => {
           :prefill="prefill"
           :task="primary?.title ?? ''"
           :context="primary ? `今日任务 · ${primary.title}` : '今日任务'"
+          :class-id="classId"
           @close="closeAssistant"
         />
       </aside>
@@ -548,6 +630,7 @@ onBeforeUnmount(() => {
           :prefill="prefill"
           :task="primary?.title ?? ''"
           :context="primary ? `今日任务 · ${primary.title}` : '今日任务'"
+          :class-id="classId"
           @close="closeAssistant"
         />
           </div>
@@ -959,6 +1042,143 @@ onBeforeUnmount(() => {
   opacity: 0.07;
   pointer-events: none;
   user-select: none;
+}
+
+/* ---------- 区域三态 ---------- */
+.hero__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: #526646;
+  text-transform: uppercase;
+}
+
+.hero__live span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-lime-deep);
+}
+
+.hero__loading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 30px 0 44px;
+}
+
+.hero__sk {
+  display: block;
+  height: 12px;
+  border-radius: 7px;
+  background: linear-gradient(100deg, rgba(19, 26, 21, 0.05) 30%, rgba(255, 255, 255, 0.75) 50%, rgba(19, 26, 21, 0.05) 70%);
+  background-size: 220% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.hero__sk--title {
+  width: min(420px, 70%);
+  height: 34px;
+  border-radius: 12px;
+}
+
+.hero__sk--meta {
+  width: min(280px, 52%);
+}
+
+.hero__sk--meta.is-short {
+  width: min(190px, 36%);
+}
+
+.region-error {
+  margin: 20px 0 26px;
+  padding: 16px 17px;
+  border-radius: 16px;
+  background: rgba(180, 85, 63, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(180, 85, 63, 0.12);
+}
+
+.region-error--inline {
+  margin: 8px 0 0;
+}
+
+.region-error__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: #8f3f2e;
+}
+
+.region-error__sub {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--color-ink-2);
+}
+
+.region-error__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 11px;
+  padding: 7px 12px;
+  border: 1px solid rgba(180, 85, 63, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #8f3f2e;
+}
+
+.region-inline-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  font-size: 10px;
+  color: var(--color-ink-3);
+}
+
+.region-inline-note.is-error {
+  color: #8f3f2e;
+}
+
+.region-inline-note button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 10px;
+  font-weight: 650;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.trend-skeleton {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  height: 196px;
+  padding: 24px 8px 8px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.trend-skeleton span {
+  flex: 1;
+  border-radius: 6px 6px 2px 2px;
+  background: rgba(19, 26, 21, 0.075);
+  animation: trend-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes trend-pulse {
+  50% {
+    background: rgba(19, 26, 21, 0.12);
+  }
 }
 
 /* ---------- 块 3：节奏 ---------- */
