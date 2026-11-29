@@ -36,6 +36,11 @@ CLASS_CODE = "DEV00001"
 CLASS_NAME = "开发测试班"
 COURSE_NAME = "开发测试课程"
 
+# 第二个沙盒班：用于学生端 activate 切班全链路自测
+CLASS_B_CODE = "DEV00002"
+CLASS_B_NAME = "开发测试班 B"
+CLASS_B_COURSE = "开发测试课程 B"
+
 
 def _teacher(db) -> Teacher:
     teacher = db.query(Teacher).filter(Teacher.email == TEACHER_EMAIL).first()
@@ -58,15 +63,15 @@ def _teacher(db) -> Teacher:
     return teacher
 
 
-def _klass(db, teacher: Teacher) -> Class:
-    klass = db.query(Class).filter(Class.class_code == CLASS_CODE).first()
+def _klass(db, teacher: Teacher, code: str, name: str, course: str) -> Class:
+    klass = db.query(Class).filter(Class.class_code == code).first()
     if klass is not None:
         return klass
     klass = Class(
-        class_code=CLASS_CODE,
+        class_code=code,
         teacher_id=teacher.id,
-        class_name=CLASS_NAME,
-        course_name=COURSE_NAME,
+        class_name=name,
+        course_name=course,
         status=1,
     )
     db.add(klass)
@@ -94,7 +99,7 @@ def _student(db) -> Student:
     return student
 
 
-def _enroll(db, student: Student, klass: Class) -> ClassEnrollment:
+def _enroll(db, student: Student, klass: Class, roster_no: str) -> ClassEnrollment:
     row = (
         db.query(ClassEnrollment)
         .filter(
@@ -110,7 +115,7 @@ def _enroll(db, student: Student, klass: Class) -> ClassEnrollment:
     row = ClassEnrollment(
         student_id=student.id,
         class_id=klass.id,
-        roster_no=STUDENT_NO,
+        roster_no=roster_no,
         status=1,
         source="dev",
         joined_at=now_naive(),
@@ -151,9 +156,11 @@ def main() -> None:
     db = SessionLocal()
     try:
         teacher = _teacher(db)
-        klass = _klass(db, teacher)
+        klass = _klass(db, teacher, CLASS_CODE, CLASS_NAME, COURSE_NAME)
+        klass_b = _klass(db, teacher, CLASS_B_CODE, CLASS_B_NAME, CLASS_B_COURSE)
         student = _student(db)
-        _enroll(db, student, klass)
+        _enroll(db, student, klass, STUDENT_NO)
+        _enroll(db, student, klass_b, STUDENT_NO + "B")
         unverified = _gate_student(
             db,
             email=UNVERIFIED_EMAIL,
@@ -171,6 +178,7 @@ def main() -> None:
         db.commit()
         print(f"teacher    id={teacher.id}  email={TEACHER_EMAIL}")
         print(f"class      id={klass.id}    code={CLASS_CODE}  name={CLASS_NAME}")
+        print(f"class B    id={klass_b.id}    code={CLASS_B_CODE}  name={CLASS_B_NAME}")
         print(f"student    id={student.id}  email={STUDENT_EMAIL}")
         print(f"unverified id={unverified.id}  email={UNVERIFIED_EMAIL}  (G2 -> 40306)")
         print(f"noclass    id={noclass.id}  email={NOCLASS_EMAIL}  (G3 -> 40916)")
