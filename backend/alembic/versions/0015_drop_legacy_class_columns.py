@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0015_drop_legacy_class_columns"
-down_revision = "0016_m0_mcp_foundation"
+down_revision = "0017_m2_action_draft"
 branch_labels = None
 depends_on = None
 

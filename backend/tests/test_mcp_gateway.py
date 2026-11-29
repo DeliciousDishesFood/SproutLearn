@@ -47,7 +47,7 @@ def test_mcp_initialize_no_key_and_auth(client, teacher, klass):
         assert raw.startswith("sk_sl_")
         listed = _rpc(mcp, "tools/list", key=raw)
         assert listed.status_code == 200
-        assert len(listed.json()["result"]["tools"]) == 5
+        assert len(listed.json()["result"]["tools"]) == 8
         ok = _call(mcp, raw, "papers", {"class_id": klass["id"]})
         assert ok.status_code == 200, ok.text
         assert ok.json()["result"]["isError"] is False

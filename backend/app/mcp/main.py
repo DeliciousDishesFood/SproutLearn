@@ -24,7 +24,7 @@ from app.mcp.registry import TOOLS
 from app.models.class_ import Class
 from app.models.ai_tool_call_log import AiToolCallLog
 from app.redis_client import get_redis_client
-from app.services import mcp_key_service
+from app.services import action_draft_service, mcp_key_service
 from app.services.retrieval.service import ScopeError, visible_scope
 from app.utils import cache_keys
 
@@ -185,6 +185,14 @@ def _tool_call(db, key, args: dict[str, Any], class_id: int | None, request_id: 
             result = tools.papers(db, scope, class_id)
         elif name == "scores":
             result = tools.scores(db, scope, class_id)
+        elif name in {"draft_import_questions", "draft_create_paper", "draft_publish_paper"}:
+            payload = {k: v for k, v in args.items() if k != "_tool"}
+            if name == "draft_import_questions":
+                result = action_draft_service.create_import_questions(db, key.owner_id, api_key_id=key.key_id, source="mcp", payload=payload)
+            elif name == "draft_create_paper":
+                result = action_draft_service.create_create_paper(db, key.owner_id, api_key_id=key.key_id, source="mcp", payload=payload)
+            else:
+                result = action_draft_service.create_publish_paper(db, key.owner_id, api_key_id=key.key_id, source="mcp", payload=payload)
         else:
             raise AppException(ErrorCode.MCP_TOOL_NOT_FOUND, "工具不存在")
         elapsed = int((time.perf_counter() - started) * 1000)

@@ -1,6 +1,7 @@
 """模型包：统一导入，保证 Base.metadata 包含 M1/M2/M3 全部业务表。"""
 
 from app.models.answer_record import AnswerRecord
+from app.models.ai_action_draft import AiActionDraft
 from app.models.ai_tool_call_log import AiToolCallLog
 from app.models.ai_api_key import AiApiKey
 from app.models.ai_vector_sync_job import AiVectorSyncJob
@@ -65,6 +66,7 @@ __all__ = [
     "Attempt",
     "AnswerRecord",
     "AiToolCallLog",
+    "AiActionDraft",
     "AiApiKey",
     "AiVectorSyncJob",
     "Review",

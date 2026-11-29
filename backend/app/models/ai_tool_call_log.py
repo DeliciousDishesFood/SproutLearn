@@ -17,7 +17,7 @@ class AiToolCallLog(Base):
         CheckConstraint("subject_role IN ('teacher','student')", name="chk_ai_tool_subject_role"),
         CheckConstraint("entry IN ('floating','mcp')", name="chk_ai_tool_entry"),
         CheckConstraint(
-            "confirm_result IN ('none','approved','rejected','expired')",
+            "confirm_result IN ('none','confirmed','approved','rejected','expired')",
             name="chk_ai_tool_confirm",
         ),
         CheckConstraint("status IN ('ok','denied','error')", name="chk_ai_tool_status"),

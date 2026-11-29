@@ -23,6 +23,8 @@ export const useUiStore = defineStore('ui', () => {
   const toasts = ref<ToastItem[]>([])
   const currentClassId = ref<number | null>(readClassId())
   const unreadCount = ref(0)
+  /** AI 待办里待确认的草稿数：侧栏红点与页面共享。 */
+  const pendingDraftCount = ref(0)
   const mobileNavOpen = ref(false)
   let seq = 0
 
@@ -46,14 +48,20 @@ export const useUiStore = defineStore('ui', () => {
     unreadCount.value = Math.max(0, count)
   }
 
+  function setPendingDraftCount(count: number): void {
+    pendingDraftCount.value = Math.max(0, count)
+  }
+
   return {
     toasts,
     currentClassId,
     unreadCount,
+    pendingDraftCount,
     mobileNavOpen,
     toast,
     dismiss,
     setCurrentClassId,
     setUnreadCount,
+    setPendingDraftCount,
   }
 })

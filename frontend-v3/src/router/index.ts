@@ -162,6 +162,13 @@ const router = createRouter({
           meta: { title: '通知与公告' },
         },
         {
+          // M2：外部 AI 提议的写操作只在此页由教师确认后执行。
+          path: 'ai-drafts',
+          name: 'teacher-ai-drafts',
+          component: () => import('@/views/teacher/AiDraftsView.vue'),
+          meta: { title: 'AI 待办' },
+        },
+        {
           path: 'docs',
           name: 'teacher-docs',
           component: () => import('@/views/teacher/DocsView.vue'),

@@ -14,6 +14,7 @@ import {
   Moon,
   Settings,
   ShieldCheck,
+  Sparkles,
   Sprout,
   Sun,
   Users,
@@ -23,6 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { notificationsApi } from '@/api/notifications'
 import { classesApi } from '@/api/classes'
+import { aiDraftsApi } from '@/api/aiDrafts'
 import { useToast } from '@/composables/useToast'
 import { useTheme } from '@/composables/useTheme'
 import { useFocusTrap } from '@/composables/useFocusTrap'
@@ -35,6 +37,8 @@ interface NavItem {
   icon: unknown
   requiresClass?: boolean
   unread?: boolean
+  /** AI 待办：红点数取 ui.pendingDraftCount，不占用消息未读。 */
+  pendingDrafts?: boolean
 }
 
 const auth = useAuthStore()
@@ -94,6 +98,7 @@ const teacherManage = computed<NavItem[]>(() => [
     icon: ListChecks,
     requiresClass: true,
   },
+  { label: 'AI 待办', to: '/teacher/ai-drafts', icon: Sparkles, pendingDrafts: true },
   { label: '消息', to: '/teacher/notifications', icon: Bell, unread: true },
   {
     label: '设置',
@@ -137,6 +142,7 @@ function isActive(item: NavItem): boolean {
   if (item.label === '题库') return path.includes('/banks') || path.includes('/questions')
   if (item.label === '试卷') return (path.includes('/papers') || name === 'student-papers') && !path.includes('/attempts')
   if (item.label === '批改') return path.includes('/review') || path.includes('/attempts') || name === 'teacher-review'
+  if (item.label === 'AI 待办') return path.includes('/ai-drafts')
   if (item.label === '消息') return path.includes('/notifications')
   if (item.label === '设置') return /\/teacher\/classes\/\d+\/settings/.test(path)
   if (item.label === '账号') return path === '/teacher/settings'
@@ -172,6 +178,17 @@ async function loadUnread(): Promise<void> {
   }
 }
 
+/** 侧栏「AI 待办」红点：只统计 pending，失败静默，避免影响导航。 */
+async function loadPendingDrafts(): Promise<void> {
+  if (!auth.isTeacher) return
+  try {
+    const result = await aiDraftsApi.list('pending')
+    ui.setPendingDraftCount(result.list?.length ?? 0)
+  } catch {
+    // 红点失败不阻断导航，进入页面后仍会重新拉取
+  }
+}
+
 // 旧班级 ID 可能来自上一套后端：按当前可用课程列表回落，避免后续请求 404。
 async function syncCurrentClass(): Promise<void> {
   if (!auth.isTeacher) return
@@ -189,10 +206,12 @@ async function syncCurrentClass(): Promise<void> {
 watch(() => route.fullPath, () => {
   menuOpen.value = false
   void loadUnread()
+  void loadPendingDrafts()
 })
 
 onMounted(() => {
   void loadUnread()
+  void loadPendingDrafts()
   void syncCurrentClass()
 })
 </script>
@@ -230,6 +249,9 @@ onMounted(() => {
           >
             <component :is="item.icon" :size="16" aria-hidden="true" />
             <span>{{ item.label }}</span>
+            <span v-if="item.pendingDrafts && ui.pendingDraftCount > 0" class="side-nav__alert">
+              {{ ui.pendingDraftCount > 99 ? '99+' : ui.pendingDraftCount }}
+            </span>
             <span v-if="item.unread && ui.unreadCount > 0" class="side-nav__count">
               {{ ui.unreadCount > 99 ? '99+' : ui.unreadCount }}
             </span>
@@ -330,6 +352,9 @@ onMounted(() => {
             >
               <component :is="item.icon" :size="16" aria-hidden="true" />
               <span>{{ item.label }}</span>
+              <span v-if="item.pendingDrafts && ui.pendingDraftCount > 0" class="side-nav__alert">
+                {{ ui.pendingDraftCount > 99 ? '99+' : ui.pendingDraftCount }}
+              </span>
               <span v-if="item.unread && ui.unreadCount > 0" class="side-nav__count">
                 {{ ui.unreadCount > 99 ? '99+' : ui.unreadCount }}
               </span>
@@ -370,6 +395,22 @@ onMounted(() => {
 /* 桌面默认不抬高：有固定底栏的页面在自身布局里覆盖该变量。 */
 .app {
   --assistant-fab-lift: 0px;
+}
+
+/* AI 待办红点：与消息未读（lime 胶囊）区分，用危险色提示“待确认”。 */
+.side-nav__alert {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: var(--surface);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 内容区：与 .main 同构的纵向节奏，承载路由过渡。 */
