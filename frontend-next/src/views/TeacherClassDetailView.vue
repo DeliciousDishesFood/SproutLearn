@@ -12,6 +12,7 @@ import type {
   PaperListItem,
 } from '@/api/types'
 import { toast } from '@/composables/useToast'
+import { uiStore } from '@/stores/ui'
 import {
   dueText,
   formatDate,
@@ -56,6 +57,7 @@ async function load(): Promise<void> {
   errorText.value = ''
   try {
     detail.value = await classesApi.detail(classId.value)
+    uiStore.setTeacherClass(classId.value)
   } catch (cause) {
     detail.value = null
     errorText.value = messageOf(cause, '班级加载失败')

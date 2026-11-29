@@ -198,7 +198,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/classes/:classId/papers/new',
     name: 'teacher-paper-new',
-    component: placeholder,
+    component: () => import('@/views/TeacherPaperNewView.vue'),
     meta: teacher('组卷'),
   },
   {

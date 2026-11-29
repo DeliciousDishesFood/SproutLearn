@@ -6,6 +6,7 @@ import AppModal from '@/components/ui/AppModal.vue'
 import { classesApi, papersApi } from '@/api'
 import type { ClassDetail, PaperListItem } from '@/api/types'
 import { toast } from '@/composables/useToast'
+import { uiStore } from '@/stores/ui'
 import {
   dueText,
   formatDateTime,
@@ -58,6 +59,7 @@ async function load(): Promise<void> {
       papersApi.list(classId.value, { page: 1, page_size: 100 }),
     ])
     detail.value = classResult
+    uiStore.setTeacherClass(classId.value)
     papers.value = paperResult.list ?? []
   } catch (cause) {
     errorText.value = messageOf(cause, '试卷加载失败')
