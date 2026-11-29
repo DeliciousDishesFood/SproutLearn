@@ -38,7 +38,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/join',
     name: 'join',
-    component: placeholder,
+    redirect: (to) => ({ path: '/join/scan', query: to.query, hash: to.hash }),
     meta: { title: '加入班级', public: true, bare: true },
   },
   {
@@ -158,7 +158,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/student/join',
     name: 'student-join',
-    component: placeholder,
+    redirect: (to) => ({ path: '/join/scan', query: to.query, hash: to.hash }),
     meta: { title: '加入班级', role: 'student', bare: true },
   },
 
