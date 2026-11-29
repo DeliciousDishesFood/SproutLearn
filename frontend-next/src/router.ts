@@ -124,7 +124,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/student/notifications',
     name: 'student-notifications',
-    component: placeholder,
+    component: () => import('@/views/StudentNotificationsView.vue'),
     meta: { title: '通知', role: 'student' },
   },
   {

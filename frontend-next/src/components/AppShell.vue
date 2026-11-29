@@ -66,6 +66,7 @@ const nav = computed<NavItem[]>(() =>
           hash: '#momentum',
         },
         { label: '课程', icon: 'book', to: '/student/courses', match: '/student/courses' },
+        { label: '通知', icon: 'mail', to: '/student/notifications', match: '/student/notifications' },
         { label: 'AI 助手', icon: 'message', to: '/student?assistant=1', match: 'assistant', kind: 'assistant' },
       ],
 )
