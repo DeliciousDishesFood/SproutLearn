@@ -8,14 +8,18 @@ import path from 'node:path'
 
 const [name, route, widthArg, heightArg, role = 'student', fullArg] = process.argv.slice(2)
 if (!name || !route) {
-  console.error('usage: node scripts/stage3-shot.mjs name path width height [student|teacher] [full]')
+  console.error(
+    'usage: node scripts/stage3-shot.mjs name path width height [student|teacher|guest] [full]',
+  )
   process.exit(1)
 }
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:5275'
 const OUT = path.resolve('docs-next/证据')
+/** guest：不注入 token，用于登录/注册等 guestOnly 页面。 */
+const guest = role === 'guest'
 const tokenFile = role === 'teacher' ? '.dev-teacher-token' : '.dev-token'
-const token = (await readFile(tokenFile, 'utf8')).trim()
+const token = guest ? '' : (await readFile(tokenFile, 'utf8')).trim()
 const width = Number(widthArg || 1440)
 const height = Number(heightArg || 1000)
 const full = fullArg === 'full'
@@ -28,6 +32,7 @@ const context = await browser.newContext({
   locale: 'zh-CN',
 })
 await context.addInitScript((value) => {
+  if (!value) return
   if (!localStorage.getItem('sproutlearn.next.token')) {
     localStorage.setItem('sproutlearn.next.token', value)
   }

@@ -9,7 +9,7 @@ import {
   TOKEN_KEY,
   USER_KEY,
 } from '@/api/client'
-import type { AuthUser, LoginPayload, Role } from '@/api/types'
+import type { AuthResult, AuthUser, LoginPayload, Role } from '@/api/types'
 import { DEMO_USER } from '@/lib/demo'
 
 function readUser(): AuthUser | null {
@@ -109,6 +109,16 @@ export const session = {
     const me = await authApi.me()
     storeUser(me)
     return me
+  },
+
+  /** 注册接口直接返回 token + user，统一在这里落盘，避免页面各写 localStorage。 */
+  adoptAuth(result: AuthResult): void {
+    state.token = result.token
+    state.demo = false
+    state.restored = true
+    localStorage.setItem(TOKEN_KEY, result.token)
+    localStorage.removeItem(DEMO_KEY)
+    if (result.user) storeUser(result.user)
   },
 
   enterDemo(): void {

@@ -26,13 +26,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/register/teacher',
     name: 'register-teacher',
-    component: placeholder,
+    component: () => import('@/views/RegisterView.vue'),
     meta: { title: '教师注册', public: true, guestOnly: true, bare: true },
   },
   {
     path: '/register/student',
     name: 'register-student',
-    component: placeholder,
+    component: () => import('@/views/RegisterView.vue'),
     meta: { title: '学生注册', public: true, guestOnly: true, bare: true },
   },
   {
