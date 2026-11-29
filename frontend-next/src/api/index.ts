@@ -1,33 +1,73 @@
-import { http, unwrap } from './client'
-import type {
+/**
+ * API 桶文件：按域拆分后仍保留原有导出名（authApi / classesApi / workbenchApi），
+ * 现有页面无需在阶段 0 改动即可继续编译。
+ */
+export {
+  ApiError,
+  TOKEN_KEY,
+  USER_KEY,
+  SESSION_CLEARED_EVENT,
+  clearSession,
+  http,
+  setAuthRedirect,
+  unwrap,
+} from './client'
+
+export { authApi } from './auth'
+export { classesApi } from './classes'
+export { papersApi } from './papers'
+export { attemptsApi } from './attempts'
+export { workbenchApi } from './workbench'
+export { notificationsApi } from './notifications'
+export { assistantApi, buildAssistantStreamBody } from './assistant'
+
+export type {
+  ActivityDay,
+  ActivitySummary,
+  AskSproutPayload,
+  AskSproutResult,
+  AssistantHistoryItem,
+  AssistantQuota,
+  AssistantStreamBody,
+  AssistantStreamInput,
+  AttemptDetail,
+  AttemptInfo,
+  AttemptListItem,
+  AttemptResult,
   AuthResult,
+  AuthUser,
   CaptchaResult,
+  ClassDetail,
+  ClassListItem,
+  ClassScores,
+  ClassStudentRow,
+  Difficulty,
+  EmailCodePayload,
+  EmailPurpose,
+  EnrollPayload,
+  EnrollResult,
+  EnrollTokenResult,
+  GrowthResult,
+  LevelInfo,
+  ListOnly,
   LoginPayload,
   MyClassItem,
+  NotificationItem,
+  NotificationPage,
   Paged,
+  PaperCreatePayload,
+  PaperDetail,
   PaperItem,
+  PaperKind,
+  PaperListItem,
+  PaperMode,
+  PaperUpdatePayload,
+  PendingPaper,
+  QuestionItem,
+  RecentAttempt,
+  Role,
   StudentWorkbench,
+  TeacherWorkbench,
+  TodayXp,
+  WorkbenchPaper,
 } from './types'
-
-export const authApi = {
-  captcha: () => unwrap<CaptchaResult>(http.get('/auth/captcha')),
-  login: (payload: LoginPayload) => unwrap<AuthResult>(http.post('/auth/login', payload)),
-  me: () => http.get('/auth/me').then((response) => response.data.data),
-}
-
-export const workbenchApi = {
-  student: () => unwrap<StudentWorkbench>(http.get('/me/workbench')),
-  activity: (weeks = 12) =>
-    unwrap<{ items: { date: string; answers: number }[] }>(
-      http.get('/me/activity', { params: { weeks } }),
-    ),
-}
-
-export const classesApi = {
-  mine: () => unwrap<{ list: MyClassItem[] }>(http.get('/me/classes')),
-  papers: (classId: number, pageSize = 50) =>
-    unwrap<Paged<PaperItem>>(
-      http.get(`/classes/${classId}/papers`, { params: { page: 1, page_size: pageSize } }),
-    ),
-  activate: (classId: number) => unwrap<unknown>(http.post(`/me/classes/${classId}/activate`)),
-}

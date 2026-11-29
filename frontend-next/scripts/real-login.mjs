@@ -31,7 +31,7 @@ await page.waitForTimeout(250)
 await page.screenshot({ path: path.join(OUT, 'login-real-filled-1440.png') })
 
 await page.locator('button.submit').click()
-await page.waitForURL('**/workbench', { timeout: 20000 })
+await page.waitForURL('**/student', { timeout: 20000 })
 await page.waitForTimeout(2600)
 await page.addStyleTag({
   content: `*, *::before, *::after { animation-duration: 0.001ms !important; animation-delay: 0ms !important; transition-duration: 0.001ms !important; }`,

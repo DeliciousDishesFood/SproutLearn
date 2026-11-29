@@ -1,14 +1,51 @@
+/** 真实接口 DTO。字段以 2026-11-29 curl 实测为准，见 docs-next/接口验证报告.md。 */
+
+export type Role = 'student' | 'teacher'
+export type PaperKind = 'homework' | 'practice' | 'exam'
+export type PaperMode = 'fixed' | 'random'
+export type BlankMode = 'smart' | 'strict'
+export type Difficulty = 'easy' | 'medium' | 'hard'
+export type EmailPurpose =
+  | 'register_student'
+  | 'register_teacher'
+  | 'reset_password'
+  | 'bind_legacy'
+  | 'rebind_email'
+  | 'change_password'
+  | 'export_data'
+
+/* ---------- 通用包裹 ---------- */
+
+export interface Paged<T> {
+  total: number
+  page: number
+  page_size: number
+  list: T[]
+}
+
+/** 形态 C：只有 list，没有 total（/me/classes、/ai-keys、/ai-drafts）。 */
+export interface ListOnly<T> {
+  list: T[]
+}
+
+/* ---------- 认证 ---------- */
+
 export interface AuthUser {
   id: number
-  role: 'student' | 'teacher'
+  role: Role
   name: string
   email?: string | null
-  class_id?: number
-  class_code?: string
-  student_no?: string
-  class_name?: string
-  xp_total?: number
+  email_verified?: boolean
+  must_bind_email?: boolean
+  must_change_password?: boolean
+  class_id?: number | null
+  class_code?: string | null
+  class_name?: string | null
+  student_no?: string | null
+  classes_count?: number
   level?: number
+  xp_total?: number
+  qq_bound?: boolean
 }
 
 export interface LoginPayload {
@@ -24,55 +61,77 @@ export interface CaptchaResult {
   expires_in: number
 }
 
+/** 实测登录返回 `token`（不是总览早期的 access_token）。 */
 export interface AuthResult {
   token: string
+  role?: Role
+  must_change_password?: boolean
+  must_bind_email?: boolean
   user: AuthUser
 }
 
-export interface LevelInfo {
-  level: number
-  title: string
-  next_level: number | null
-  next_min_xp: number | null
-  xp_to_next: number | null
-  progress_pct: number
+export interface RegisterStudentPayload {
+  email: string
+  name: string
+  password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
 }
 
-export interface ActivityDay {
-  date: string
-  answers: number
-  xp?: number
+export interface RegisterTeacherPayload extends RegisterStudentPayload {
+  phone?: string | null
 }
 
-export interface PendingPaper {
+/** 真实 schema 还要求图形验证码；总览早期写的只有 email+purpose 不完整。 */
+export interface EmailCodePayload {
+  email: string
+  purpose: EmailPurpose
+  captcha_id: string
+  captcha_code: string
+}
+
+export interface BindEmailPayload {
+  email: string
+  password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
+}
+
+export interface RebindEmailPayload {
+  new_email: string
+  password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
+}
+
+export interface ResetPasswordPayload {
+  email: string
+  new_password: string
+  captcha_id: string
+  captcha_code: string
+  email_code: string
+}
+
+export interface ChangePasswordPayload {
+  current_password: string
+  new_password: string
+  email_code?: string
+}
+
+/* ---------- 班级 / 选课 ---------- */
+
+export interface ClassListItem {
   id: number
-  title: string
-  kind: 'homework' | 'practice' | 'exam'
-  question_count: number
-  total_score: number
-  duration_minutes: number
-  due_at?: string | null
-}
-
-export interface RecentAttempt {
-  attempt_id: number
-  paper_id: number
-  paper_title: string
-  kind: 'homework' | 'practice' | 'exam'
-  total_score: number
-  full_score: number
-  submitted_at: string | null
-}
-
-export interface StudentWorkbench {
-  student: { id: number; name: string; class_id: number; xp_total: number; streak_days: number }
-  level: LevelInfo
-  xp_total: number
-  streak_days: number
-  today_xp: number
-  pending: PendingPaper[]
-  recent: RecentAttempt[]
-  activity: ActivityDay[]
+  class_code: string
+  class_name: string
+  course_name: string
+  student_count: number
+  doc_count: number
+  status: number
+  created_at: string
 }
 
 export interface MyClassItem {
@@ -83,17 +142,398 @@ export interface MyClassItem {
   course_name: string | null
   teacher_name: string
   roster_no: string | null
+  status: number
   is_active: boolean
 }
 
-export interface PaperItem extends PendingPaper {
+export interface ClassDetail {
+  id: number
+  class_code: string
+  class_name: string
+  course_name: string
+  teacher_name?: string
+  student_count?: number
+  paper_count?: number
+  status: number
+  created_at?: string
+}
+
+export interface ClassStudentRow {
+  id: number
+  enrollment_id: number
+  student_no: string | null
+  name: string
+  level: number
+  xp_total: number
+  status: number
+  must_change_password: boolean
+  qq_bound: boolean
+  created_at: string
+  joined_at: string | null
+  last_login_at: string | null
+}
+
+export interface ClassJoinInfo {
+  id: number
+  class_code: string
+  class_name: string
+  course_name: string
+}
+
+export interface ActivateClassResult {
+  user: AuthUser
+  class: ClassJoinInfo
+}
+
+/** 实测入班 body 是 `invite_code`（6 位），不是总览写的 class_code。 */
+export interface EnrollPayload {
+  invite_code: string
+  roster_no?: string | null
+}
+
+export interface EnrollResult {
+  already: boolean
+  class_id: number
+  course_name: string
+}
+
+export interface QrEnrollPayload {
+  token: string
+  confirm?: boolean
+}
+
+export interface InviteCodeResult {
+  code: string
+  expires_at?: string | null
+}
+
+export interface EnrollTokenResult {
+  token: string
+  join_url: string
+  qr_svg: string
+  expires_at: string
+}
+
+export interface ClassScores {
+  class_id: number
+  submitted_count: number
+  average_rate: number
+}
+
+/* ---------- 试卷 ---------- */
+
+/**
+ * 工作台里的试卷：**没有 due_at_utc**，只有无时区 due_at（裁决 §三-1）。
+ * 月历截止日请用 PaperListItem.due_at_utc。
+ */
+export interface WorkbenchPaper {
+  id: number
+  title: string
+  mode: PaperMode | string
+  kind: PaperKind
   status: string
+  question_count: number
+  total_score: number
+  duration_minutes: number
+  published_at: string | null
   due_at: string | null
+  created_at: string
+  expired: boolean
+}
+
+/** 兼容现有视图的旧名字。 */
+export type PendingPaper = WorkbenchPaper
+
+/** 试卷列表（/classes/{cid}/papers）：同时有 due_at 与 due_at_utc。 */
+export interface PaperListItem {
+  id: number
+  class_id: number
+  title: string
+  mode: PaperMode | string
+  kind: PaperKind
+  blank_mode: BlankMode
+  duration_minutes: number
+  shuffle: boolean
+  question_count: number
+  total_score: number
+  status: string
+  published_at: string | null
+  due_at: string | null
+  due_at_utc: string | null
+  expired: boolean
   created_at: string
   my_attempt_status?: string | null
 }
 
-export interface Paged<T> {
-  list: T[]
-  total?: number
+/** 教师单卷详情（学生调用会 40301）。 */
+export interface PaperDetail extends PaperListItem {
+  questions?: QuestionItem[]
+}
+
+/** 兼容现有视图的旧名字。 */
+export type PaperItem = PaperListItem
+
+export interface PaperCreatePayload {
+  title: string
+  mode: PaperMode
+  kind?: PaperKind
+  question_ids?: number[]
+  bank_ids?: number[]
+  knowledge_tag?: string
+  difficulty?: Difficulty
+  count?: number
+  duration_minutes?: number
+  shuffle?: boolean
+  blank_mode?: BlankMode
+  due_at?: string
+}
+
+export interface PaperUpdatePayload {
+  title?: string
+  duration_minutes?: number
+  blank_mode?: BlankMode
+  kind?: PaperKind
+  due_at?: string
+}
+
+export interface StartAttemptResult {
+  attempt_id: number
+}
+
+/* ---------- 作答 ---------- */
+
+export interface RecentAttempt {
+  attempt_id: number
+  paper_id: number
+  paper_title: string
+  kind: PaperKind
+  total_score: number
+  full_score: number
+  status: string
+  needs_review: boolean
+  submitted_at: string | null
+}
+
+export interface AttemptListItem extends RecentAttempt {
+  id: number
+  started_at: string | null
+  deadline_at: string | null
+}
+
+export interface QuestionOption {
+  key: string
+  text: string
+}
+
+export interface QuestionItem {
+  id: number
+  seq: number
+  score: number
+  type: string
+  stem: string
+  options?: QuestionOption[]
+  knowledge_tag?: string | null
+  difficulty?: Difficulty | null
+}
+
+export interface AttemptInfo {
+  id: number
+  paper_id: number
+  class_id: number
+  student_id: number
+  status: string
+  total_score: number
+  full_score: number
+  started_at: string | null
+  deadline_at: string | null
+  submitted_at: string | null
+}
+
+export interface AttemptDetail {
+  attempt: AttemptInfo
+  paper: { id: number; title: string; duration_minutes: number; blank_mode?: string; kind?: PaperKind }
+  questions: QuestionItem[]
+}
+
+export interface AnswerResultRow {
+  id: number
+  answer_record_id: number
+  question_id: number
+  seq: number
+  type: string
+  stem: string
+  options?: QuestionOption[]
+  standard_answer: string | null
+  analysis: string | null
+  knowledge_tag?: string | null
+  difficulty?: Difficulty | null
+  full_score: number
+  raw_answer: string | null
+  score: number
+  is_correct: boolean | null
+  engine?: string
+  confidence?: number | null
+  needs_review: boolean
+  detail?: Record<string, unknown>
+}
+
+export interface AttemptResult {
+  attempt: AttemptInfo & { late?: boolean; needs_review?: boolean }
+  paper: Partial<PaperListItem> & { id: number; title: string }
+  answers: AnswerResultRow[]
+}
+
+export interface SaveAnswerPayload {
+  answer: unknown
+}
+
+export interface AskSproutPayload {
+  question_id: number
+  selected_text?: string
+  message?: string
+  history?: { role: 'user' | 'assistant'; content: string }[]
+}
+
+export interface AskSproutResult {
+  answer: string
+  sources: { doc_id: number; doc_name: string }[]
+}
+
+export interface ReviewCreatePayload {
+  answer_record_id: number
+  new_score: number
+  comment?: string | null
+}
+
+/* ---------- 工作台 / 成长 ---------- */
+
+export interface ActivityDay {
+  date: string
+  answers: number
+  xp?: number
+}
+
+export interface ActivitySummary {
+  weeks: number
+  items: ActivityDay[]
+  activity?: ActivityDay[]
+}
+
+export interface LevelInfo {
+  level: number
+  title: string
+  min_xp: number
+  next_level: number | null
+  next_min_xp: number | null
+  xp_to_next: number | null
+  progress_pct: number
+}
+
+export interface TodayXp {
+  login_xp: number
+  practice_xp: number
+  streak_xp: number
+  submission_xp: number
+  total_xp: number
+  cap: number
+}
+
+export interface StudentWorkbench {
+  student: { id: number; name: string; class_id: number; xp_total: number; streak_days: number }
+  level: LevelInfo
+  xp_total: number
+  streak_days: number
+  today_xp: number
+  today?: TodayXp
+  pending: WorkbenchPaper[]
+  pending_papers?: WorkbenchPaper[]
+  expired: WorkbenchPaper[]
+  expired_papers?: WorkbenchPaper[]
+  recent: RecentAttempt[]
+  recent_scores?: RecentAttempt[]
+  activity: ActivityDay[]
+}
+
+export interface GrowthLedgerItem {
+  id: number
+  source: string
+  ref_type: string
+  ref_id: number
+  xp: number
+  note: string
+  created_at: string
+}
+
+export interface GrowthResult {
+  xp_total: number
+  level: LevelInfo
+  ledger: GrowthLedgerItem[]
+}
+
+export interface TeacherWorkbench {
+  class_id: number
+  pending_review: number
+  today_submissions: number
+  active_students: number
+  average_score: number
+  average_score_rate: number
+  recent_papers: unknown[]
+  top_students: unknown[]
+  top5: unknown[]
+  activity: { date: string; answers: number; active_students: number }[]
+}
+
+/* ---------- 通知 ---------- */
+
+export interface NotificationItem {
+  id: number
+  recipient_role: Role
+  recipient_id: number
+  class_id: number | null
+  type: string
+  title: string
+  body: string
+  target_path: string
+  payload: Record<string, unknown>
+  is_read: boolean
+  read_at: string | null
+  created_at: string
+}
+
+/** 形态 B：list 与 items 双写，另有 unread_count。 */
+export interface NotificationPage extends Paged<NotificationItem> {
+  items: NotificationItem[]
+  unread_count: number
+}
+
+/* ---------- AI 助手 ---------- */
+
+export interface AssistantQuota {
+  role: Role
+  date: string
+  daily_limit: number
+  used: number
+  remaining: number
+  cooldown_remaining: number
+  degraded: boolean
+}
+
+export interface AssistantHistoryItem {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface AssistantStreamInput {
+  conversationId: string
+  message: string
+  history?: AssistantHistoryItem[]
+  classId?: number
+}
+
+/** 学生禁止 class_id；教师必须带 class_id（PRD §6.2 / 裁决 §三-3）。 */
+export interface AssistantStreamBody {
+  conversation_id: string
+  message: string
+  history: AssistantHistoryItem[]
+  class_id?: number
 }

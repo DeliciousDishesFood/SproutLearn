@@ -75,7 +75,7 @@ const filtered = computed(() => {
   return rows.value
 })
 
-const courseName = computed(() => course.value.course_name || course.value.class_name || '计算机网络')
+const courseName = computed(() => course.value.course_name || course.value.class_name || '课程')
 
 function kindLabel(kind: string): string {
   if (kind === 'homework') return '作业'
@@ -223,14 +223,12 @@ onMounted(async () => {
 
         <div class="course-hero__main">
           <div>
-            <p class="course-hero__kicker">COURSE · {{ course.class_code || 'C26A79' }}</p>
+            <p class="course-hero__kicker">COURSE · {{ course.class_code || '—' }}</p>
             <h1 class="course-hero__title">{{ courseName }}</h1>
             <p class="course-hero__meta">
-              {{ course.teacher_name || '王老师' }}
+              {{ course.teacher_name || '任课教师' }}
               <span>·</span>
-              学号 {{ course.roster_no || '20260107' }}
-              <span>·</span>
-              42 人
+              学号 {{ course.roster_no || '—' }}
             </p>
           </div>
 

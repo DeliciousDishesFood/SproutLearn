@@ -30,6 +30,7 @@ async function makePage(width, height, demo = false) {
   if (demo) {
     await context.addInitScript((user) => {
       localStorage.setItem('sproutlearn.next.user', JSON.stringify(user))
+      localStorage.setItem('sproutlearn.next.demo', '1')
       localStorage.removeItem('sproutlearn.next.token')
     }, DEMO_USER)
   }

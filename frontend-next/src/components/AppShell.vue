@@ -9,8 +9,8 @@ const router = useRouter()
 
 const user = computed(() => session.user.value)
 const initial = computed(() => user.value?.name?.slice(0, 1) ?? '芽')
-const className = computed(() => user.value?.class_name ?? '计算机网络演示班')
-const studentNo = computed(() => user.value?.student_no ?? 'DEMO')
+const className = computed(() => user.value?.class_name ?? '我的课程')
+const studentNo = computed(() => user.value?.student_no ?? '—')
 
 interface NavItem {
   label: string

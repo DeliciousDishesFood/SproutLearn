@@ -1,42 +1,292 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
 import { session } from '@/lib/session'
+import { installGuards } from '@/router/guards'
+
+const placeholder = () => import('@/views/PlaceholderView.vue')
+
+/** 学生页：默认套 AppShell；作答类整屏页单独标 bare。 */
+function student(title: string, extra: Record<string, unknown> = {}): RouteRecordRaw['meta'] {
+  return { title, role: 'student', requiresClass: true, ...extra }
+}
+
+/** 教师页：阶段 0 还没有教师壳，先整屏占位，避免套成学生导航。 */
+function teacher(title: string): RouteRecordRaw['meta'] {
+  return { title, role: 'teacher', bare: true }
+}
+
+const routes: RouteRecordRaw[] = [
+  /* ---------- 公共 / 账号 ---------- */
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { title: '登录', public: true, guestOnly: true, bare: true },
+  },
+  {
+    path: '/register/teacher',
+    name: 'register-teacher',
+    component: placeholder,
+    meta: { title: '教师注册', public: true, guestOnly: true, bare: true },
+  },
+  {
+    path: '/register/student',
+    name: 'register-student',
+    component: placeholder,
+    meta: { title: '学生注册', public: true, guestOnly: true, bare: true },
+  },
+  {
+    path: '/join',
+    name: 'join',
+    component: placeholder,
+    meta: { title: '加入班级', public: true, bare: true },
+  },
+  {
+    path: '/join/scan',
+    name: 'join-scan',
+    component: placeholder,
+    meta: { title: '扫码加入', public: true, bare: true },
+  },
+  {
+    path: '/account/change-password',
+    name: 'change-password',
+    component: placeholder,
+    meta: { title: '修改密码', bare: true },
+  },
+  {
+    path: '/account/bind-email',
+    name: 'bind-email',
+    component: placeholder,
+    meta: { title: '绑定邮箱', bare: true },
+  },
+
+  /* ---------- 学生 ---------- */
+  {
+    path: '/student',
+    name: 'student-home',
+    component: () => import('@/views/WorkbenchView.vue'),
+    meta: student('工作台'),
+  },
+  {
+    path: '/student/courses',
+    name: 'student-courses',
+    component: placeholder,
+    meta: student('我的课程'),
+  },
+  {
+    path: '/student/courses/:classId',
+    name: 'student-course',
+    component: placeholder,
+    meta: student('课程详情'),
+  },
+  {
+    path: '/student/courses/:classId/homework',
+    name: 'student-course-homework',
+    component: placeholder,
+    meta: student('课程作业'),
+  },
+  {
+    path: '/student/papers',
+    name: 'student-papers',
+    component: placeholder,
+    meta: student('试卷'),
+  },
+  {
+    path: '/student/attempts/:attemptId',
+    name: 'student-attempt',
+    component: placeholder,
+    meta: student('作答', { bare: true }),
+  },
+  {
+    path: '/student/attempts/:attemptId/result',
+    name: 'student-attempt-result',
+    component: placeholder,
+    meta: student('作答结果'),
+  },
+  {
+    path: '/student/growth',
+    name: 'student-growth',
+    component: placeholder,
+    meta: student('成长'),
+  },
+  {
+    path: '/student/profile',
+    name: 'student-profile',
+    component: placeholder,
+    meta: { title: '我的', role: 'student' },
+  },
+  {
+    path: '/student/notifications',
+    name: 'student-notifications',
+    component: placeholder,
+    meta: { title: '通知', role: 'student' },
+  },
+  {
+    path: '/student/docs',
+    name: 'student-docs',
+    component: placeholder,
+    meta: student('文档中心'),
+  },
+  {
+    path: '/student/no-class',
+    name: 'student-no-class',
+    component: placeholder,
+    meta: { title: '未入班', role: 'student', bare: true },
+  },
+  {
+    path: '/student/join',
+    name: 'student-join',
+    component: placeholder,
+    meta: { title: '加入班级', role: 'student', bare: true },
+  },
+
+  /* ---------- 教师 ---------- */
+  {
+    path: '/teacher',
+    name: 'teacher-home',
+    component: placeholder,
+    meta: teacher('教师工作台'),
+  },
+  {
+    path: '/teacher/classes',
+    name: 'teacher-classes',
+    component: placeholder,
+    meta: teacher('我的班级'),
+  },
+  {
+    path: '/teacher/classes/:classId',
+    name: 'teacher-class',
+    component: placeholder,
+    meta: teacher('班级详情'),
+  },
+  {
+    path: '/teacher/classes/:classId/knowledge',
+    name: 'teacher-knowledge',
+    component: placeholder,
+    meta: teacher('知识库'),
+  },
+  {
+    path: '/teacher/classes/:classId/knowledge/:docId',
+    name: 'teacher-knowledge-doc',
+    component: placeholder,
+    meta: teacher('文档详情'),
+  },
+  {
+    path: '/teacher/classes/:classId/banks',
+    name: 'teacher-banks',
+    component: placeholder,
+    meta: teacher('题库'),
+  },
+  {
+    path: '/teacher/classes/:classId/questions',
+    name: 'teacher-questions',
+    component: placeholder,
+    meta: teacher('题目'),
+  },
+  {
+    path: '/teacher/classes/:classId/papers',
+    name: 'teacher-papers',
+    component: placeholder,
+    meta: teacher('试卷'),
+  },
+  {
+    path: '/teacher/classes/:classId/papers/new',
+    name: 'teacher-paper-new',
+    component: placeholder,
+    meta: teacher('组卷'),
+  },
+  {
+    path: '/teacher/classes/:classId/review',
+    name: 'teacher-review',
+    component: placeholder,
+    meta: teacher('批改中心'),
+  },
+  {
+    path: '/teacher/classes/:classId/settings',
+    name: 'teacher-class-settings',
+    component: placeholder,
+    meta: teacher('班级设置'),
+  },
+  {
+    path: '/teacher/papers/:paperId',
+    name: 'teacher-paper',
+    component: placeholder,
+    meta: teacher('试卷详情'),
+  },
+  {
+    path: '/teacher/papers/:paperId/attempts',
+    name: 'teacher-paper-attempts',
+    component: placeholder,
+    meta: teacher('作答列表'),
+  },
+  {
+    path: '/teacher/attempts/:attemptId/result',
+    name: 'teacher-attempt-result',
+    component: placeholder,
+    meta: teacher('批改复核'),
+  },
+  {
+    path: '/teacher/notifications',
+    name: 'teacher-notifications',
+    component: placeholder,
+    meta: teacher('通知与公告'),
+  },
+  {
+    path: '/teacher/ai-drafts',
+    name: 'teacher-ai-drafts',
+    component: placeholder,
+    meta: teacher('AI 待办'),
+  },
+  {
+    path: '/teacher/ai-workbench',
+    name: 'teacher-ai-workbench',
+    component: placeholder,
+    meta: teacher('AI 工作台'),
+  },
+  {
+    path: '/teacher/docs',
+    name: 'teacher-docs',
+    component: placeholder,
+    meta: teacher('文档中心'),
+  },
+  {
+    path: '/teacher/settings',
+    name: 'teacher-settings',
+    component: placeholder,
+    meta: teacher('账号设置'),
+  },
+
+  /* ---------- 兼容旧地址（Demo 期链接不失效） ---------- */
+  {
+    path: '/workbench',
+    redirect: (to) => ({ path: '/student', query: to.query, hash: to.hash }),
+  },
+  {
+    path: '/course/:id?',
+    name: 'legacy-course',
+    component: () => import('@/views/CourseView.vue'),
+    meta: { title: '课程', role: 'student', requiresClass: true },
+  },
+
+  /* ---------- 根与兜底 ---------- */
+  {
+    path: '/',
+    redirect: () => (session.isLoggedIn.value ? session.roleHome() : '/login'),
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/NotFoundView.vue'),
+    meta: { title: '页面不存在', public: true, bare: true },
+  },
+]
 
 const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior: (to) =>
-    to.hash ? { el: to.hash, behavior: 'smooth' } : { top: 0 },
-  routes: [
-    {
-      path: '/login',
-      name: 'login',
-      component: () => import('@/views/LoginView.vue'),
-      meta: { bare: true },
-    },
-    {
-      path: '/',
-      redirect: () => (session.isLoggedIn.value ? '/workbench' : '/login'),
-    },
-    {
-      path: '/workbench',
-      name: 'workbench',
-      component: () => import('@/views/WorkbenchView.vue'),
-    },
-    {
-      path: '/course/:id?',
-      name: 'course',
-      component: () => import('@/views/CourseView.vue'),
-    },
-    { path: '/:pathMatch(.*)*', redirect: '/workbench' },
-  ],
+  scrollBehavior: (to) => (to.hash ? { el: to.hash, behavior: 'smooth' } : { top: 0 }),
+  routes,
 })
 
-router.beforeEach((to) => {
-  if (to.name === 'login') {
-    if (session.isLoggedIn.value) return { path: '/workbench' }
-    return true
-  }
-  if (!session.isLoggedIn.value) return { path: '/login' }
-  return true
-})
+installGuards(router)
 
 export default router
