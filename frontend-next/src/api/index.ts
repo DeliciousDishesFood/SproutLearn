@@ -14,6 +14,7 @@ export {
 } from './client'
 
 export { authApi } from './auth'
+export { bindingApi } from './binding'
 export { classesApi } from './classes'
 export { papersApi } from './papers'
 export { attemptsApi } from './attempts'
@@ -68,6 +69,7 @@ export type {
   QuestionBank,
   QuestionItem,
   QuestionQuery,
+  QqBindCode,
   RecentAttempt,
   Role,
   StartAttemptResult,

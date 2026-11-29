@@ -70,6 +70,13 @@ export interface AuthResult {
   user: AuthUser
 }
 
+/** API-17：8 位一次性 QQ 绑定码，10 分钟有效。 */
+export interface QqBindCode {
+  code: string
+  expires_in: number
+  expires_at?: string
+}
+
 export interface RegisterStudentPayload {
   email: string
   name: string

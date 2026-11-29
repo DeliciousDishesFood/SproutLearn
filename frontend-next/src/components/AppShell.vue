@@ -67,6 +67,7 @@ const nav = computed<NavItem[]>(() =>
         },
         { label: '成长', icon: 'flame', to: '/student/growth', match: '/student/growth' },
         { label: '课程', icon: 'book', to: '/student/courses', match: '/student/courses' },
+        { label: '我的', icon: 'user', to: '/student/me', match: '/student/me' },
         { label: '通知', icon: 'mail', to: '/student/notifications', match: '/student/notifications' },
         { label: 'AI 助手', icon: 'message', to: '/student?assistant=1', match: 'assistant', kind: 'assistant' },
       ],
@@ -85,6 +86,9 @@ function isActive(item: NavItem): boolean {
       route.path.startsWith('/student/attempts') ||
       route.path.startsWith('/course/')
     )
+  }
+  if (item.match === '/student/me') {
+    return route.path === '/student/me' || route.path === '/student/profile'
   }
   if (item.match === '/teacher') return route.path === '/teacher'
   return route.path === item.match || route.path.startsWith(`${item.match}/`)

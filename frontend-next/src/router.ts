@@ -116,9 +116,10 @@ const routes: RouteRecordRaw[] = [
     meta: student('成长'),
   },
   {
-    path: '/student/profile',
-    name: 'student-profile',
-    component: placeholder,
+    path: '/student/me',
+    alias: ['/student/profile'],
+    name: 'student-me',
+    component: () => import('@/views/StudentProfileView.vue'),
     meta: { title: '我的', role: 'student' },
   },
   {
