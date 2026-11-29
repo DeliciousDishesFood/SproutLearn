@@ -143,7 +143,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/student/no-class',
     name: 'student-no-class',
-    component: placeholder,
+    component: () => import('@/views/StudentNoClassView.vue'),
     meta: { title: '未入班', role: 'student', bare: true },
   },
   {
