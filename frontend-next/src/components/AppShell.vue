@@ -36,8 +36,6 @@ interface NavItem {
   icon: string
   to: string
   match: string
-  hash?: string
-  kind?: 'assistant'
   /** 教师端用于把同级子页面归到同一个入口。 */
   key?: string
 }
@@ -71,28 +69,13 @@ const nav = computed<NavItem[]>(() =>
         },
       ]
     : [
-        { label: '工作台', icon: 'sun', to: '/student', match: '/student', hash: '' },
-        {
-          label: '今日待办',
-          icon: 'calendar',
-          to: '/student#today',
-          match: '/student',
-          hash: '#today',
-        },
-        {
-          label: '学习节奏',
-          icon: 'chart',
-          to: '/student#momentum',
-          match: '/student',
-          hash: '#momentum',
-        },
+        { label: '工作台', icon: 'sun', to: '/student', match: '/student' },
         { label: '成长', icon: 'flame', to: '/student/growth', match: '/student/growth' },
         { label: '课程', icon: 'book', to: '/student/courses', match: '/student/courses' },
         { label: '试卷', icon: 'file', to: '/student/papers', match: '/student/papers' },
         { label: '我的', icon: 'user', to: '/student/me', match: '/student/me' },
         { label: '文档', icon: 'file', to: '/student/docs', match: '/student/docs' },
         { label: '通知', icon: 'mail', to: '/student/notifications', match: '/student/notifications' },
-        { label: 'AI 助手', icon: 'message', to: '/student?assistant=1', match: 'assistant', kind: 'assistant' },
       ],
 )
 
@@ -109,9 +92,6 @@ const moreNav = computed<NavItem[]>(() =>
 )
 
 function isActive(item: NavItem): boolean {
-  if (item.kind === 'assistant') return route.query.assistant === '1'
-  if (route.query.assistant === '1') return false
-
   if (isTeacher.value) {
     const path = route.path
     switch (item.key) {
@@ -150,8 +130,7 @@ function isActive(item: NavItem): boolean {
   }
 
   if (item.match === '/student') {
-    if (route.path !== '/student') return false
-    return (item.hash ?? '') === (route.hash || '')
+    return route.path === '/student'
   }
   if (item.match === '/student/courses') {
     return (
@@ -170,9 +149,8 @@ const currentNav = computed(
   () => [...nav.value, ...moreNav.value].find((item) => isActive(item)) ?? nav.value[0],
 )
 
-function currentOf(item: NavItem): 'page' | 'location' | undefined {
-  if (!isActive(item)) return undefined
-  return item.hash ? 'location' : 'page'
+function currentOf(item: NavItem): 'page' | undefined {
+  return isActive(item) ? 'page' : undefined
 }
 
 const menuOpen = ref(false)
@@ -330,7 +308,7 @@ onBeforeUnmount(() => {
 
       <span class="rail__spacer" />
 
-      <button class="rail__ask" type="button" @click="openAssistant">
+      <button v-if="isTeacher" class="rail__ask" type="button" @click="openAssistant">
         <span class="rail__ask-orb"><Icon name="sparkle" :size="15" /></span>
         <span class="rail__ask-text">
           <b>{{ isTeacher ? 'AI 工作台' : '问小芽' }}</b>
@@ -403,6 +381,19 @@ onBeforeUnmount(() => {
         <Icon name="menu" :size="16" />
         <span>导航</span>
       </span>
+    </button>
+
+    <!-- 学生：AI 助手常驻悬浮入口；工作台内由页面自身的 dock/FAB 承担 -->
+    <button
+      v-if="!isTeacher && route.path !== '/student'"
+      class="student-ai-fab"
+      type="button"
+      aria-label="打开小芽 AI 助手"
+      title="问小芽"
+      @click="openAssistant"
+    >
+      <Icon name="message" :size="21" />
+      <span class="student-ai-fab__dot" aria-hidden="true" />
     </button>
 
     <Teleport to="body">
@@ -1038,5 +1029,52 @@ onBeforeUnmount(() => {
 .class-picker__tag.is-current {
   background: var(--color-lime);
   color: #1b2708;
+}
+
+/* ---------- 学生 AI 助手悬浮入口 ---------- */
+.student-ai-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 46;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-paper-2);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 14px 32px -14px rgba(16, 19, 15, 0.62);
+  transition:
+    transform var(--dur) var(--ease-out),
+    background var(--dur);
+}
+
+.student-ai-fab:hover {
+  transform: translateY(-2px);
+  background: #1f2b20;
+}
+
+.student-ai-fab__dot {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: 50%;
+  background: var(--color-lime);
+}
+
+@media (max-width: 900px) {
+  .student-ai-fab {
+    right: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
+  }
 }
 </style>
