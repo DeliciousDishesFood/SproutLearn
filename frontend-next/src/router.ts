@@ -3,8 +3,6 @@ import type { RouteRecordRaw } from 'vue-router'
 import { session } from '@/lib/session'
 import { installGuards } from '@/router/guards'
 
-const placeholder = () => import('@/views/PlaceholderView.vue')
-
 /** 学生页：默认套 AppShell；作答类整屏页单独标 bare。 */
 function student(title: string, extra: Record<string, unknown> = {}): RouteRecordRaw['meta'] {
   return { title, role: 'student', requiresClass: true, ...extra }
@@ -268,7 +266,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/docs',
     name: 'teacher-docs',
-    component: placeholder,
+    component: () => import('@/views/TeacherDocsView.vue'),
     meta: teacher('文档中心'),
   },
   {

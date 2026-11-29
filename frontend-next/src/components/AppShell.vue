@@ -46,6 +46,7 @@ const nav = computed<NavItem[]>(() =>
         { label: '工作台', icon: 'sun', to: '/teacher', match: '/teacher' },
         { label: '我的班级', icon: 'book', to: '/teacher/classes', match: '/teacher/classes' },
         { label: '通知', icon: 'mail', to: '/teacher/notifications', match: '/teacher/notifications' },
+        { label: '文档', icon: 'file', to: '/teacher/docs', match: '/teacher/docs' },
         { label: 'AI 工作台', icon: 'sparkle', to: '/teacher/ai-workbench', match: '/teacher/ai-workbench' },
         { label: '账号设置', icon: 'user', to: '/teacher/settings', match: '/teacher/settings' },
       ]
