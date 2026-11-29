@@ -228,6 +228,48 @@ export interface AiDraftConfirmResult {
   status: AiDraftStatus
 }
 
+/* ---------- 班级机器人 / 经验规则 ---------- */
+
+export interface BotConfig {
+  class_id: number
+  app_id: string | null
+  callback_url: string | null
+  enabled: boolean
+  group_openid: string | null
+  teacher_openid: string | null
+  teacher_bound_at: string | null
+  binding_enabled: boolean
+  notify_assignment: boolean
+  notify_due_soon: boolean
+  mention_missing: boolean
+  allow_query_assignments: boolean
+  allow_query_scores: boolean
+  bot_chat_mode: string
+  bot_chat_enabled: boolean
+  bot_chat_max_chars: number
+  last_check_at: string | null
+  last_check_status: string
+  secret_managed_by_env: boolean
+  gateway_status?: {
+    status: string
+    since: number | null
+    close_code: number | string | null
+  }
+}
+
+export interface XpConfigItem {
+  code: string
+  name: string
+  base_xp: number
+  enabled: boolean
+  overridden: boolean
+}
+
+export interface XpConfigResponse {
+  class_id: number
+  items: XpConfigItem[]
+}
+
 /* ---------- 班级 / 选课 ---------- */
 
 export interface ClassListItem {

@@ -1,5 +1,11 @@
 import { http, unwrap } from './client'
-import type { ActivitySummary, GrowthResult, StudentWorkbench, TeacherWorkbench } from './types'
+import type {
+  ActivitySummary,
+  GrowthResult,
+  StudentWorkbench,
+  TeacherWorkbench,
+  XpConfigResponse,
+} from './types'
 
 export const workbenchApi = {
   student: () => unwrap<StudentWorkbench>(http.get('/me/workbench')),
@@ -12,8 +18,8 @@ export const workbenchApi = {
   teacher: (classId: number) => unwrap<TeacherWorkbench>(http.get(`/classes/${classId}/workbench`)),
 
   xpConfig: (classId: number) =>
-    unwrap<Record<string, unknown>>(http.get(`/classes/${classId}/xp-config`)),
+    unwrap<XpConfigResponse>(http.get(`/classes/${classId}/xp-config`)),
 
-  updateXpConfig: (classId: number, payload: Record<string, unknown>) =>
-    unwrap<Record<string, unknown>>(http.patch(`/classes/${classId}/xp-config`, payload)),
+  updateXpConfig: (classId: number, items: Array<{ code: string; enabled: boolean }>) =>
+    unwrap<XpConfigResponse>(http.patch(`/classes/${classId}/xp-config`, { items })),
 }

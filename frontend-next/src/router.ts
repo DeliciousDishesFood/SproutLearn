@@ -220,13 +220,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/teacher/classes/:classId/review',
     name: 'teacher-review',
-    component: placeholder,
+    redirect: (to) => ({ path: `/teacher/classes/${to.params.classId}/papers` }),
     meta: teacher('批改中心'),
   },
   {
     path: '/teacher/classes/:classId/settings',
     name: 'teacher-class-settings',
-    component: placeholder,
+    component: () => import('@/views/TeacherClassSettingsView.vue'),
     meta: teacher('班级设置'),
   },
   {

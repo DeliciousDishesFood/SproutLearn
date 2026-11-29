@@ -15,6 +15,7 @@ export {
 
 export { authApi } from './auth'
 export { bindingApi } from './binding'
+export { botApi } from './bot'
 export { docsApi } from './docs'
 export { classesApi } from './classes'
 export { papersApi } from './papers'
@@ -39,6 +40,7 @@ export type {
   AiKeyGrant,
   AiKeyLog,
   AiTool,
+  BotConfig,
   AskSproutPayload,
   AskSproutResult,
   AssistantHistoryItem,
@@ -102,4 +104,6 @@ export type {
   TeacherWorkbench,
   TodayXp,
   WorkbenchPaper,
+  XpConfigItem,
+  XpConfigResponse,
 } from './types'
