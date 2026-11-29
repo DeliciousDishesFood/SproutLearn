@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import AppModal from '@/components/ui/AppModal.vue'
@@ -8,6 +8,7 @@ import type {
   ClassDetail,
   ClassScores,
   ClassStudentRow,
+  EnrollTokenResult,
   InviteCodeResult,
   PaperListItem,
 } from '@/api/types'
@@ -39,8 +40,36 @@ const resetOpen = ref(false)
 const resetting = ref(false)
 const copying = ref(false)
 
+const qrOpen = ref(false)
+const qr = ref<EnrollTokenResult | null>(null)
+const qrLoading = ref(false)
+const qrCopying = ref(false)
+const qrError = ref('')
+const qrErrorCode = ref<number | null>(null)
+const nowTick = ref(Date.now())
+let qrLastRequestAt = 0
+let qrClock: ReturnType<typeof setInterval> | null = null
+const reopenQrAfterReset = ref(false)
+
 const averageRate = computed(() => Math.round((scores.value?.average_rate ?? 0) * 100))
 const isArchived = computed(() => detail.value?.status !== 1)
+const qrExpiresAt = computed(() => {
+  const raw = qr.value?.expires_at
+  if (!raw) return 0
+  const parsed = Date.parse(raw)
+  return Number.isFinite(parsed) ? parsed : 0
+})
+const qrSecondsLeft = computed(() =>
+  qrExpiresAt.value ? Math.max(0, Math.ceil((qrExpiresAt.value - nowTick.value) / 1000)) : 0,
+)
+const qrExpired = computed(() => Boolean(qr.value) && qrSecondsLeft.value <= 0)
+const qrCountdown = computed(() => {
+  if (!qr.value) return '—'
+  if (qrExpired.value) return '已过期'
+  const minutes = Math.floor(qrSecondsLeft.value / 60)
+  const seconds = qrSecondsLeft.value % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+})
 
 const recentPapers = computed(() => papers.value.slice(0, 6))
 
@@ -91,13 +120,89 @@ async function generateInvite(): Promise<void> {
   inviteLoading.value = true
   try {
     invite.value = await classesApi.resetInviteCode(classId.value)
+    qr.value = null
     toast.success('已生成新的邀请码')
     resetOpen.value = false
+    if (reopenQrAfterReset.value) {
+      reopenQrAfterReset.value = false
+      qrOpen.value = true
+      await loadQr(true)
+    }
   } catch (cause) {
     toast.error(messageOf(cause, '生成邀请码失败'))
   } finally {
     inviteLoading.value = false
   }
+}
+
+function qrErrorMessage(cause: unknown): string {
+  const code = (cause as { code?: number })?.code
+  if (code === 42901) return '二维码签发过于频繁，请等待 60 秒后再试（42901）'
+  if (code === 40401) return '当前没有有效邀请码，请先重置邀请码（40401）'
+  if (code === 40305) return '班级已归档，恢复后才能生成入班二维码（40305）'
+  if (code === -1) return '暂时连不上服务器，请确认后端已启动（-1）'
+  return cause instanceof Error && cause.message ? cause.message : '二维码加载失败'
+}
+
+/** 只读接口：loading 期间不重复请求，成功后 2 秒内忽略重复点击。 */
+async function loadQr(force = false): Promise<void> {
+  if (qrLoading.value || isArchived.value) return
+  const now = Date.now()
+  if (!force && now - qrLastRequestAt < 2000) return
+  qrLastRequestAt = now
+  qrLoading.value = true
+  qrError.value = ''
+  qrErrorCode.value = null
+  try {
+    qr.value = await classesApi.enrollToken(classId.value)
+    nowTick.value = Date.now()
+  } catch (cause) {
+    qrErrorCode.value = (cause as { code?: number })?.code ?? -1
+    qrError.value = qrErrorMessage(cause)
+  } finally {
+    qrLoading.value = false
+  }
+}
+
+function openQr(): void {
+  if (isArchived.value) return
+  qrOpen.value = true
+  nowTick.value = Date.now()
+  if (!qr.value || qrExpired.value) void loadQr(true)
+}
+
+async function copyQrUrl(): Promise<void> {
+  if (!qr.value?.join_url || qrCopying.value) return
+  qrCopying.value = true
+  try {
+    await navigator.clipboard.writeText(qr.value.join_url)
+    toast.success('入班链接已复制')
+  } catch {
+    toast.error('复制失败，请手动选择链接')
+  } finally {
+    qrCopying.value = false
+  }
+}
+
+function openQrWindow(): void {
+  if (!qr.value?.join_url || qrExpired.value) return
+  window.open(qr.value.join_url, '_blank', 'noopener,noreferrer')
+}
+
+function resetForQr(): void {
+  qrOpen.value = false
+  resetOpen.value = true
+  reopenQrAfterReset.value = true
+}
+
+function openReset(): void {
+  reopenQrAfterReset.value = false
+  resetOpen.value = true
+}
+
+function cancelReset(): void {
+  reopenQrAfterReset.value = false
+  resetOpen.value = false
 }
 
 async function copyInvite(): Promise<void> {
@@ -121,6 +226,24 @@ function statusOfStudent(row: ClassStudentRow): string {
 
 onMounted(() => {
   void load()
+})
+
+watch(qrOpen, (open) => {
+  if (open) {
+    nowTick.value = Date.now()
+    if (!qrClock) {
+      qrClock = setInterval(() => {
+        nowTick.value = Date.now()
+      }, 1000)
+    }
+  } else if (qrClock) {
+    clearInterval(qrClock)
+    qrClock = null
+  }
+})
+
+onBeforeUnmount(() => {
+  if (qrClock) clearInterval(qrClock)
 })
 </script>
 
@@ -215,6 +338,19 @@ onMounted(() => {
           </span>
           <Icon name="chevronRight" :size="14" class="class-tool__chev" />
         </RouterLink>
+        <button
+          type="button"
+          class="class-tool class-tool--action"
+          :disabled="isArchived"
+          @click="openQr"
+        >
+          <span class="class-tool__icon"><Icon name="send" :size="16" /></span>
+          <span class="class-tool__main">
+            <b>邀请学生</b>
+            <small>入班二维码 · 链接 · 有效期</small>
+          </span>
+          <Icon name="chevronRight" :size="14" class="class-tool__chev" />
+        </button>
         <RouterLink :to="`/teacher/classes/${classId}/settings`" class="class-tool">
           <span class="class-tool__icon"><Icon name="edit" :size="16" /></span>
           <span class="class-tool__main">
@@ -244,7 +380,7 @@ onMounted(() => {
                 type="button"
                 class="btn btn--ghost btn--sm"
                 :disabled="isArchived"
-                @click="resetOpen = true"
+                @click="openReset"
               >
                 重置
               </button>
@@ -363,13 +499,106 @@ onMounted(() => {
     </template>
 
     <AppModal
+      v-model="qrOpen"
+      title="邀请学生入班"
+      description="学生扫码或打开链接即可进入入班页；二维码由后端签发，默认 10 分钟有效。"
+      size="md"
+    >
+      <div v-if="qrLoading && !qr" class="qr-state">
+        <span class="qr-state__spinner" aria-hidden="true" />
+        <p>正在签发入班二维码…</p>
+      </div>
+
+      <div v-else-if="qrError && !qr" class="qr-state qr-state--error" role="alert">
+        <span class="qr-state__icon"><Icon name="alert" :size="18" /></span>
+        <p class="qr-state__title">二维码没有签发出来</p>
+        <p class="qr-state__text">{{ qrError }}</p>
+        <div class="qr-state__actions">
+          <button
+            v-if="qrErrorCode === 40401"
+            type="button"
+            class="btn btn--ink btn--sm"
+            @click="resetForQr"
+          >
+            去重置邀请码
+          </button>
+          <button type="button" class="btn btn--ghost btn--sm" :disabled="qrLoading" @click="loadQr(true)">
+            <Icon name="refresh" :size="13" />
+            重试
+          </button>
+        </div>
+      </div>
+
+      <template v-else-if="qr">
+        <div class="qr">
+          <div class="qr__code" :class="{ 'is-expired': qrExpired }">
+            <div v-if="qr.qr_svg" class="qr__svg" v-html="qr.qr_svg" />
+            <div v-else class="qr__fallback">二维码生成失败，请复制下方链接</div>
+          </div>
+
+          <div class="qr__side">
+            <div class="qr__countdown" :class="{ 'is-expired': qrExpired }">
+              <span>{{ qrExpired ? '二维码已过期' : '剩余有效时间' }}</span>
+              <b class="mono">{{ qrCountdown }}</b>
+            </div>
+            <p v-if="qrExpired" class="qr__expired-note">
+              重新生成会签发新二维码，旧二维码立即失效。
+            </p>
+
+            <label class="qr__label" for="qr-join-url">入班链接</label>
+            <p id="qr-join-url" class="qr__url">{{ qr.join_url }}</p>
+
+            <div class="qr__actions">
+              <button
+                type="button"
+                class="btn btn--ink btn--sm"
+                :disabled="qrCopying"
+                @click="copyQrUrl"
+              >
+                <Icon name="copy" :size="13" />
+                {{ qrCopying ? '复制中…' : '复制链接' }}
+              </button>
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                :disabled="qrExpired"
+                @click="openQrWindow"
+              >
+                <Icon name="arrowUpRight" :size="13" />
+                在新窗口打开
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm qr__regen"
+              :disabled="qrLoading"
+              :aria-busy="qrLoading || undefined"
+              @click="loadQr(true)"
+            >
+              <Icon name="refresh" :size="13" />
+              {{ qrLoading ? '重新生成中…' : qrExpired ? '重新生成' : '重新生成二维码' }}
+            </button>
+
+            <p v-if="qrError" class="qr__inline-error" role="alert">{{ qrError }}</p>
+          </div>
+        </div>
+      </template>
+
+      <template #footer>
+        <button type="button" class="btn btn--ghost btn--sm" @click="qrOpen = false">关闭</button>
+      </template>
+    </AppModal>
+
+    <AppModal
       v-model="resetOpen"
       title="重置邀请码？"
       description="旧邀请码会立即失效，已经入班的学生不受影响。"
       size="sm"
+      @close="cancelReset"
     >
       <template #footer>
-        <button type="button" class="btn btn--ghost btn--sm" @click="resetOpen = false">取消</button>
+        <button type="button" class="btn btn--ghost btn--sm" @click="cancelReset">取消</button>
         <button
           type="button"
           class="btn btn--ink btn--sm"
@@ -497,7 +726,7 @@ onMounted(() => {
 /* ---------- 班级工具 ---------- */
 .class-tools {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin-top: 16px;
 }
@@ -649,6 +878,202 @@ onMounted(() => {
   font-size: 9.5px;
   line-height: 1.5;
   color: var(--color-ink-3);
+}
+
+/* ---------- 邀请学生二维码 ---------- */
+.class-tool--action {
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.class-tool--action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.qr {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.qr__code {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 12px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px var(--color-line-soft),
+    0 16px 40px -30px rgba(16, 19, 15, 0.35);
+  transition: opacity var(--dur);
+}
+
+.qr__code.is-expired {
+  opacity: 0.4;
+}
+
+.qr__svg,
+.qr__svg :deep(svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.qr__fallback {
+  padding: 16px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--color-ink-3);
+}
+
+.qr__side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qr__countdown {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--color-lime-wash);
+  font-size: 11px;
+  color: var(--color-ink-2);
+}
+
+.qr__countdown b {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--color-lime-deep);
+}
+
+.qr__countdown.is-expired {
+  background: #fdf0ee;
+  color: var(--color-danger);
+}
+
+.qr__countdown.is-expired b {
+  color: var(--color-danger);
+}
+
+.qr__expired-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--color-danger);
+}
+
+.qr__label {
+  margin-top: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-ink-3);
+  text-transform: uppercase;
+}
+
+.qr__url {
+  margin: 0;
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: rgba(19, 26, 21, 0.04);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+  word-break: break-all;
+}
+
+.qr__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qr__regen {
+  align-self: flex-start;
+}
+
+.qr__inline-error {
+  margin: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: #fdf0ee;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--color-danger);
+}
+
+.qr-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--color-ink-3);
+  font-size: 12px;
+}
+
+.qr-state--error {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.qr-state__spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--color-line-soft);
+  border-top-color: var(--color-lime-deep);
+  border-radius: 50%;
+  animation: qr-spin 900ms linear infinite;
+}
+
+@keyframes qr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.qr-state__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #fdf0ee;
+  color: var(--color-danger);
+}
+
+.qr-state__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-ink);
+}
+
+.qr-state__text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--color-ink-3);
+}
+
+.qr-state__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 /* ---------- 网格 ---------- */
@@ -986,6 +1411,10 @@ onMounted(() => {
 }
 
 @media (max-width: 1100px) {
+  .class-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .class-hero {
     grid-template-columns: 1fr;
     gap: 20px;
@@ -1013,6 +1442,16 @@ onMounted(() => {
 @media (max-width: 720px) {
   .class-tools {
     grid-template-columns: 1fr;
+  }
+
+  .qr {
+    grid-template-columns: 1fr;
+  }
+
+  .qr__code {
+    width: 100%;
+    max-width: 240px;
+    margin: 0 auto;
   }
 
   .class-hero {
