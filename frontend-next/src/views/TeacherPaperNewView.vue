@@ -199,7 +199,10 @@ function switchFixedMode(next: 'banks' | 'questions'): void {
 function validate(): string {
   if (!title.value.trim()) return '请先填写试卷标题'
   if (mode.value === 'fixed') {
-    if (fixedMode.value === 'banks' && !selectedBanks.value.length) return '至少选择一个题库'
+    if (fixedMode.value === 'banks') {
+      if (!selectedBanks.value.length) return '至少选择一个题库'
+      if (!selectedBankCount.value) return '选中的题库还没有题目，请换一个题库'
+    }
     if (fixedMode.value === 'questions' && !selectedQuestions.value.length) return '至少选择一道题'
   } else {
     if (randomCount.value < 1) return '抽题数量至少为 1'
