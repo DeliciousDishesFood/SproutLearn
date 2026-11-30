@@ -3,16 +3,19 @@
 # 用途：把源码/配置/文档打成符合大赛要求的压缩包（≤200MB，命名 = 组长学号+姓名+作品名称）。
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\package_submission.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\package_submission.ps1 -VideoPath "C:\path\to\操作演示.mp4"
 #   powershell -ExecutionPolicy Bypass -File scripts\package_submission.ps1 -IncludeEvidence
 #
 # 说明：
 #   - 默认排除依赖、构建产物、上传文件、本地 .env、token 文件与证据截图（证据可用 -IncludeEvidence 保留）。
-#   - 录屏文件由项目组自行放入压缩包内的「录屏」目录；脚本会预先建好该目录并放说明文件。
+#   - 传入 -VideoPath 时把录屏放到包内「录屏/操作演示.mp4」；不传则保留占位说明文件。
+#   - 录屏建议压到 720p / 1.1Mbps 以内，否则容易顶到 200MB 上限。
 
 param(
     [string]$StudentId = "202504413",
     [string]$StudentName = "黄俊焯",
     [string]$WorkName = "青芽SproutLearn",
+    [string]$VideoPath = "",
     [switch]$IncludeEvidence
 )
 
@@ -85,9 +88,17 @@ foreach ($name in $topLevel) {
     }
 }
 
-# 录屏目录占位（录屏由项目组自行放入）
+# 录屏：给了 -VideoPath 就放进去，没给则保留占位说明
 $videoDir = Join-Path $stageRoot "录屏"
 New-Item -ItemType Directory -Path $videoDir -Force | Out-Null
+$videoCopied = $false
+if ($VideoPath -and (Test-Path -LiteralPath $VideoPath)) {
+    Copy-Item -LiteralPath $VideoPath -Destination (Join-Path $videoDir "操作演示.mp4") -Force
+    $videoCopied = $true
+    $videoMB = [math]::Round((Get-Item -LiteralPath $VideoPath).Length / 1MB, 1)
+    Write-Host "已放入录屏: 操作演示.mp4（$videoMB MB）" -ForegroundColor Green
+}
+if (-not $videoCopied) {
 @"
 请将操作录屏文件放入本目录后再压缩提交。
 
@@ -101,6 +112,9 @@ New-Item -ItemType Directory -Path $videoDir -Force | Out-Null
   - 录屏不含真实 API Key、AppSecret、数据库密码与真实 openid；
   - 总大小与其余内容合计不得超过 200MB。
 "@ | Set-Content -LiteralPath (Join-Path $videoDir "录屏说明.txt") -Encoding UTF8
+}
+
+$videoLine = if ($videoCopied) { "录屏：录屏/操作演示.mp4" } else { "录屏：见「录屏」目录（由项目组放入）" }
 
 # 提交说明
 @"
@@ -115,7 +129,7 @@ New-Item -ItemType Directory -Path $videoDir -Force | Out-Null
   1. 源码：backend / frontend-next / frontend-v3 / frontend
   2. 配置模板：.env.example（真实 .env 未包含）
   3. 文档：README.md、docs/
-  4. 录屏：见「录屏」目录（由项目组放入）
+  4. $videoLine
 
 运行方式见 README.md「五、快速开始」。
 "@ | Set-Content -LiteralPath (Join-Path $stageRoot "提交说明.txt") -Encoding UTF8
