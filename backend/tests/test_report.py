@@ -61,6 +61,8 @@ def test_report_v2_trend_and_recommendations(client, student, monkeypatch):
             db, current=current, student_id=None, class_id=None,
             from_d=date(2026, 1, 1), to_d=date(2026, 1, 31),
         )
-    text = PdfReader(BytesIO(pdf)).pages[0].extract_text()
-    assert "成绩趋势" in text and "较首次 +40.0%" in text
+    # 排版改版后章节可能跨页，断言基于全文而非首页
+    reader = PdfReader(BytesIO(pdf))
+    text = "\n".join((page.extract_text() or "") for page in reader.pages)
+    assert "成绩趋势" in text and "变化 +40.0%" in text
     assert "薄弱知识点 Top3" in text and "推荐行动" in text
