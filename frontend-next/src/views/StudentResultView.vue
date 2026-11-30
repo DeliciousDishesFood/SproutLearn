@@ -1112,9 +1112,21 @@ onMounted(() => {
   }
 }
 
+/* ≤1100px 时助手本体被组件自己抹平了圆角、底色和内边距，这里统一补回来，
+   否则面板就是一块贴着屏幕的方板、下面的题目还会透上来。 */
+@media (max-width: 1100px) {
+  .result-sheet :deep(.dock) {
+    padding: 16px 16px 12px;
+    border-radius: 26px;
+    background: #fbfdfb;
+    overflow: hidden;
+    backdrop-filter: none;
+    box-shadow: 0 24px 60px -28px rgba(16, 26, 20, 0.38);
+  }
+}
+
 @media (max-width: 720px) {
-  /* 手机上助手铺满大半屏，半透明会让下面题目文字透上来、看起来像界面重叠，
-     所以这里单独把遮罩和助手底色做实。 */
+  /* 手机上助手铺满大半屏，加一层遮罩把「浮层」和「页面」分开。 */
   .result-sheet-backdrop {
     background: rgba(16, 26, 20, 0.28);
     backdrop-filter: blur(2px);
@@ -1131,10 +1143,8 @@ onMounted(() => {
   }
 
   .result-sheet :deep(.dock) {
-    height: 88dvh;
+    height: 86dvh;
     min-height: 0;
-    background: #fbfdfb;
-    backdrop-filter: none;
   }
 
   .ans {
