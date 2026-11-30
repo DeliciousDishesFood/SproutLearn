@@ -188,10 +188,6 @@ onMounted(() => {
           </p>
         </div>
         <div class="page-actions">
-          <button type="button" class="btn btn--ink btn--sm" @click="openAssistant()">
-            <Icon name="message" :size="14" />
-            问问小芽
-          </button>
           <RouterLink :to="homeworkPath" class="btn btn--ghost btn--sm">
             <Icon name="arrowLeft" :size="13" />
             回到作业
@@ -370,9 +366,16 @@ onMounted(() => {
       </p>
     </template>
 
-    <button v-if="!assistantOpen" class="result-ask-fab" type="button" @click="openAssistant()">
-      <Icon name="message" :size="16" />
-      问小芽
+    <button
+      v-if="!assistantOpen"
+      class="result-ask-fab"
+      type="button"
+      aria-label="打开小芽 AI 助手"
+      title="问小芽"
+      @click="openAssistant()"
+    >
+      <Icon name="message" :size="21" />
+      <span class="result-ask-fab__dot" aria-hidden="true" />
     </button>
 
     <!-- 助手留在本页打开：任务与上下文取当前试卷，避免跳回首页丢失复盘对象 -->
@@ -1023,24 +1026,46 @@ onMounted(() => {
   color: #c0553e;
 }
 
+/* 常驻悬浮球：与全局学生入口同形，不再额外放页头按钮 */
 .result-ask-fab {
   position: fixed;
-  right: 22px;
+  right: 24px;
   bottom: 24px;
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
+  z-index: 46;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 50%;
   background: var(--color-ink);
-  color: #fff;
-  font-size: 13px;
-  box-shadow: 0 12px 30px rgba(16, 26, 20, 0.24);
+  color: var(--color-paper-2);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 14px 32px -14px rgba(16, 19, 15, 0.62);
   cursor: pointer;
+  transition:
+    transform 180ms var(--ease-soft),
+    background 180ms var(--ease-soft);
 }
 
+.result-ask-fab:hover {
+  transform: translateY(-2px);
+  background: #1f2b20;
+}
+
+.result-ask-fab__dot {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: 50%;
+  background: var(--color-lime);
+}
+
+/* 悬浮窗只承载助手本体，不再套一层方框/底色 */
 .result-sheet-layer {
   position: fixed;
   inset: 0;
@@ -1050,24 +1075,21 @@ onMounted(() => {
 .result-sheet-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(22, 32, 42, 0.34);
-  backdrop-filter: blur(8px);
+  background: transparent;
 }
 
 .result-sheet {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(430px, 100vw);
-  padding: 14px;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.96), rgba(248, 251, 250, 0.9));
-  box-shadow: -18px 0 50px rgba(13, 23, 18, 0.18);
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: min(430px, calc(100vw - 32px));
   animation: result-drawer-in 240ms var(--ease-soft) both;
 }
 
 .result-sheet :deep(.dock) {
   height: 100%;
+  box-shadow: 0 24px 60px -28px rgba(16, 26, 20, 0.38);
 }
 
 @keyframes result-drawer-in {
@@ -1081,20 +1103,29 @@ onMounted(() => {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .result-ask-fab {
-    display: none;
+    right: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
   }
+}
 
+@media (max-width: 720px) {
   .result-sheet {
     top: auto;
-    left: 0;
-    right: 0;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
     width: auto;
     height: auto;
     max-height: 88dvh;
-    border-radius: 28px 28px 0 0;
-    padding: 16px 16px max(14px, env(safe-area-inset-bottom));
+  }
+
+  .result-sheet :deep(.dock) {
+    height: 88dvh;
+    min-height: 0;
   }
 }
 
