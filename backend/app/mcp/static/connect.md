@@ -38,10 +38,11 @@ initialize → tools/list → tools/call
 
 ## 工具清单
 
-清单来自 `GET /api/v1/mcp/public-tools`，由服务端动态生成；如与 `tools/list` 不一致，以 `tools/list` 为准。以下为当前示例（8 个）：
+清单来自 `GET /api/v1/mcp/public-tools`，由服务端动态生成；如与 `tools/list` 不一致，以 `tools/list` 为准。以下为当前示例（9 个）：
 
 | 工具名 | 说明 | 类型 | 主要参数 |
 | --- | --- | --- | --- |
+| `my_classes` | 列出当前 Key 可访问的班级 | 只读 | 无 |
 | `study_overview` | 班级学习概览 | 只读 | `class_id` |
 | `wrong_questions` | 班级错题摘要 | 只读 | `class_id` |
 | `papers` | 班级试卷列表 | 只读 | `class_id` |
@@ -53,6 +54,18 @@ initialize → tools/list → tools/call
 
 - **只读**工具直接返回数据，不产生任何写入。
 - **草稿**工具只生成一条待确认草稿，出现在平台的「AI 待办」里。
+
+## 第一步永远是 my_classes
+
+`class_id` 是数据库自增主键，**不同环境不一样**，文档里的 `96`、示例里的任何数字都只是样例。
+正确的顺序：
+
+1. 先调用 `my_classes`（无需参数）；
+2. 从返回的 `classes[]` 里按班级名/课程名选目标班，**原样使用它返回的 `class_id`**；
+3. 再调用 `study_overview` / `papers` / `scores` / `draft_*`。
+
+如果 `my_classes` 返回空数组，说明这个 Key 没有授权班级，请让教师在「AI 工作台」勾选班级后重发 Key，
+**不要拿猜测的 id 反复重试**（只会得到 40302 / 40306）。
 
 ## 文件与附件：MCP 不接收上传
 
@@ -81,6 +94,8 @@ AI 只能回答「没有接收文件的入口」——这不是故障，是设�
   ]
 }
 ```
+
+> 上面 JSON 里的 `class_id: 96` 只是样例，实际值必须来自 `my_classes` 的返回。
 
 - `type` 只能是 `single` / `multiple` / `judge` / `blank`；
 - `answer`：单选传 `"A"`，多选传 `["A","C"]`，判断传 `true` / `false`，多空填空传 `["空1","空2"]`；

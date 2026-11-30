@@ -129,6 +129,37 @@ def _rate_limit(key_id: int) -> None:
         raise AppException(ErrorCode.MCP_DEPENDENCY_UNAVAILABLE, "限流依赖不可用") from exc
 
 
+def _list_my_classes(db, key) -> dict[str, Any]:
+    """列出当前 Key 真正能访问的班级；AI 用它拿 class_id，不要猜。"""
+    from sqlalchemy import func
+
+    from app.models.class_enrollment import ClassEnrollment
+
+    rows: list[dict[str, Any]] = []
+    for cid in key.class_ids:
+        klass = db.get(Class, int(cid))
+        if klass is None or klass.teacher_id != key.owner_id:
+            continue
+        count = (
+            db.query(func.count(ClassEnrollment.id))
+            .filter(ClassEnrollment.class_id == int(cid), ClassEnrollment.status == 1)
+            .scalar()
+            or 0
+        )
+        rows.append(
+            {
+                "class_id": klass.id,
+                "class_name": klass.class_name,
+                "course_name": klass.course_name,
+                "class_code": klass.class_code,
+                "status": klass.status,
+                "student_count": int(count),
+                "draft_allowed": int(cid) in key.draft_class_ids,
+            }
+        )
+    return {"classes": rows, "total": len(rows)}
+
+
 def _tool_call(db, key, args: dict[str, Any], class_id: int | None, request_id: str) -> dict[str, Any]:
     started = time.perf_counter()
     scope_snapshot = json.dumps(
@@ -139,6 +170,23 @@ def _tool_call(db, key, args: dict[str, Any], class_id: int | None, request_id: 
     try:
         if _has_forbidden(args):
             raise AppException(ErrorCode.MCP_SUBJECT_PARAM_FORBIDDEN, "入参包含越权字段")
+        if str(args.get("_tool")) == "my_classes":
+            # 不需要 class_id：先回答「你能操作哪些班」，AI 再用返回的 id 调其它工具。
+            result = _list_my_classes(db, key)
+            elapsed = int((time.perf_counter() - started) * 1000)
+            _audit(
+                key=key,
+                request_id=request_id,
+                tool_name="my_classes",
+                args=args,
+                result=result,
+                status="ok",
+                error_code=None,
+                elapsed_ms=elapsed,
+                degraded=degraded,
+                scope_snapshot=scope_snapshot,
+            )
+            return result
         if class_id is not None and class_id not in key.class_ids:
             raise AppException(ErrorCode.CLASS_FORBIDDEN, "无权访问该班级资源")
         if class_id is None:

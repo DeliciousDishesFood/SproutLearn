@@ -5,6 +5,17 @@ from __future__ import annotations
 from typing import Any
 
 TOOLS: dict[str, dict[str, Any]] = {
+    "my_classes": {
+        "description": (
+            "列出当前 API Key 可访问的班级（class_id / 班级名 / 课程名 / 人数 / 是否可起草稿）。"
+            "任何涉及班级的操作都先调用它拿真实 class_id，禁止使用示例值或猜测值。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
     "study_overview": {
         "description": "班级学习概览（只读）",
         "inputSchema": {
@@ -139,6 +150,7 @@ TOOLS.update(DRAFT_TOOLS)
 
 
 TOOL_TITLES = {
+    "my_classes": "可访问班级",
     "study_overview": "学习概览",
     "wrong_questions": "错题摘要",
     "papers": "作业列表",

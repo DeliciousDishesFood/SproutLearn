@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
@@ -47,7 +48,12 @@ def test_mcp_initialize_no_key_and_auth(client, teacher, klass):
         assert raw.startswith("sk_sl_")
         listed = _rpc(mcp, "tools/list", key=raw)
         assert listed.status_code == 200
-        assert len(listed.json()["result"]["tools"]) == 8
+        assert len(listed.json()["result"]["tools"]) == 9
+        mine = _call(mcp, raw, "my_classes", {})
+        assert mine.status_code == 200, mine.text
+        payload = json.loads(mine.json()["result"]["content"][0]["text"])
+        assert [item["class_id"] for item in payload["classes"]] == [klass["id"]]
+        assert payload["classes"][0]["draft_allowed"] is False
         ok = _call(mcp, raw, "papers", {"class_id": klass["id"]})
         assert ok.status_code == 200, ok.text
         assert ok.json()["result"]["isError"] is False

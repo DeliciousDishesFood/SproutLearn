@@ -76,9 +76,10 @@ export function buildConnectPrompt(hostname: string, port = 8080): string {
     `1. MCP 端点 http://${hostname}:${port}/mcp，传输 HTTP JSON-RPC 2.0`,
     '2. 认证请求头：X-API-Key: <在此粘贴你的 Key>',
     '3. 先调用 initialize，再 tools/list 获取可用工具，然后按用户问题选择工具',
-    '4. 只读工具可直接调用；draft_* 只创建草稿，需教师在平台确认后才会真正执行',
-    '5. 本服务不接收文件上传：题目请按 JSON 数组直接传给 draft_import_questions（type/stem/options/answer/score），不要要求用户发附件',
-    '6. draft_create_paper 的 question_ids 必须是题库中已存在的 id，先确认导入草稿再组卷',
-    '7. 遇到 40301/40302/43006/43008 请如实告知用户权限不足，不得猜测或编造数据',
+    '4. 先调用 my_classes 拿到真实 class_id，再做任何班级操作；文档和示例里的数字都只是样例，禁止直接使用',
+    '5. 只读工具可直接调用；draft_* 只创建草稿，需教师在平台确认后才会真正执行',
+    '6. 本服务不接收文件上传：题目请按 JSON 数组直接传给 draft_import_questions（type/stem/options/answer/score），不要要求用户发附件',
+    '7. draft_create_paper 的 question_ids 必须是题库中已存在的 id，先确认导入草稿再组卷',
+    '8. 遇到 40301/40302/43006/43008 请如实告知用户权限不足，不得猜测或编造数据；my_classes 返回空则请教师重新分配班级',
   ].join('\n')
 }

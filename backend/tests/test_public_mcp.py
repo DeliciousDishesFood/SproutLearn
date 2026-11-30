@@ -9,8 +9,9 @@ def test_public_tools_no_auth_and_dynamic(client):
     data = response.json()["data"]
     assert data["server"] == "sproutlearn-mcp"
     assert data["transport"] == "http-json-rpc"
-    assert len(data["tools"]) == 8
+    assert len(data["tools"]) == 9
     names = {item["name"] for item in data["tools"]}
+    assert "my_classes" in names
     assert "draft_import_questions" in names
     draft = next(item for item in data["tools"] if item["name"] == "draft_import_questions")
     assert draft["read_only"] is False
