@@ -6,6 +6,7 @@ import type { AssistantHistoryItem, AssistantQuota, Role } from '@/api/types'
 import type { ToolRecord } from '@/composables/useSse'
 import { useSse } from '@/composables/useSse'
 import { session } from '@/lib/session'
+import { renderMarkdown } from '@/lib/markdown'
 import { toast } from '@/composables/useToast'
 
 interface Message {
@@ -149,24 +150,10 @@ const quotaLabel = computed(() => {
   return '配额查询中'
 })
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
 function render(text: string): string {
-  return text
-    .split('\n\n')
-    .map(
-      (paragraph) =>
-        `<p>${escapeHtml(paragraph)
-          .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-          .replace(/\n/g, '<br>')}</p>`,
-    )
-    .join('')
+  // 统一走 lib/markdown：此前此处只处理 **加粗** 和换行，
+  // 导致 ```json 代码块被当成普通段落并压掉缩进（JSON 挤成一坨）。
+  return renderMarkdown(text)
 }
 
 function scrollToEnd(): void {
@@ -688,6 +675,94 @@ onBeforeUnmount(() => {
   font-weight: 650;
   color: var(--color-ink);
   background: linear-gradient(transparent 62%, var(--color-lime-line) 62%);
+}
+
+/* 代码块：等宽、横向滚动、保留缩进；JSON 等长行不折行，避免结构被折断 */
+.msg__text :deep(pre.md-pre) {
+  position: relative;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e3ebe2;
+  border-radius: 10px;
+  background: #f5f8f4;
+  overflow-x: auto;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.msg__text :deep(pre.md-pre code) {
+  display: block;
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.62;
+  color: #2b3a31;
+  white-space: pre;
+  word-break: normal;
+  tab-size: 2;
+}
+
+.msg__text :deep(pre.md-pre[data-lang])::before {
+  content: attr(data-lang);
+  position: sticky;
+  left: 0;
+  display: block;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8a9a90;
+}
+
+.msg__text :deep(code) {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #eef4ec;
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  font-size: 12.5px;
+}
+
+.msg__text :deep(pre.md-pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.msg__text :deep(ul),
+.msg__text :deep(ol) {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.msg__text :deep(li) {
+  margin: 3px 0;
+}
+
+.msg__text :deep(blockquote) {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--color-lime-line);
+  background: #f7faf5;
+  color: #4a5a51;
+}
+
+.msg__text :deep(.md-table) {
+  overflow-x: auto;
+  margin: 8px 0 12px;
+}
+
+.msg__text :deep(table) {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.msg__text :deep(th),
+.msg__text :deep(td) {
+  border: 1px solid #e3ebe2;
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.msg__text :deep(th) {
+  background: #f1f6ef;
 }
 
 .msg__note {

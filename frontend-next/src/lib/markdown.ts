@@ -68,7 +68,7 @@ export function renderMarkdown(source: string): string {
     }
 
     if (/^```/.test(line)) {
-      const language = line.slice(3).trim()
+      const language = line.slice(3).trim().toLowerCase()
       const body: string[] = []
       index += 1
       while (index < lines.length && !/^```/.test(lines[index].trim())) {
@@ -76,8 +76,24 @@ export function renderMarkdown(source: string): string {
         index += 1
       }
       index += 1
-      const className = language ? ` class="language-${escapeHtml(language)}"` : ''
-      out.push(`<pre><code${className}>${escapeHtml(body.join('\n'))}</code></pre>`)
+      const text = body.join('\n')
+      // JSON 常见于“接入配置/接口示例”类回答：能解析就重排缩进，
+      // 否则模型输出的压缩 JSON 在窄面板里既难读又容易被误当成故障。
+      let formatted = text
+      let lang = language
+      const looksJson = lang === 'json' || lang === 'jsonc' || /^[\s]*[[{]/.test(text)
+      if (looksJson) {
+        try {
+          formatted = JSON.stringify(JSON.parse(text), null, 2)
+          lang = 'json'
+        } catch {
+          formatted = text
+        }
+      }
+      const className = lang ? ` class="language-${escapeHtml(lang)}"` : ''
+      out.push(
+        `<pre class="md-pre"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}><code${className}>${escapeHtml(formatted)}</code></pre>`,
+      )
       continue
     }
 
