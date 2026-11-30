@@ -56,9 +56,11 @@ initialize → tools/list → tools/call
 
 ## 客户端配置
 
-### Claude Desktop
+> 两种接法**互斥**，同一个服务对象里只能选一种：
+> 支持远程 HTTP 的客户端用 `url` + `headers`；只支持本地 stdio 的旧版客户端才用 `command` + `args` 桥接。
+> 把两者写进同一个对象会导致客户端无法启动。
 
-编辑 `claude_desktop_config.json`，加入以下片段：
+### Claude Desktop（推荐：远程 HTTP）
 
 ```json
 {
@@ -67,16 +69,36 @@ initialize → tools/list → tools/call
       "url": "http://<host>:8080/mcp",
       "headers": {
         "X-API-Key": "sk_sl_在此粘贴你的Key"
-      },
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://<host>:8080/mcp",
-               "--header", "X-API-Key:${SPROUTLEARN_API_KEY}"]
+      }
     }
   }
 }
 ```
 
-支持远程 URL 的客户端直接用 `url` + `headers`；仅支持 stdio 的旧版可用 `mcp-remote` 桥接（`command` / `args`），Key 建议放在环境变量里。
+### Claude Desktop（旧版：仅支持 stdio 时用 mcp-remote 桥接）
+
+需要 Node.js 18+。Key 放环境变量，避免写进配置文件：
+
+```json
+{
+  "mcpServers": {
+    "sproutlearn": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote", "http://<host>:8080/mcp",
+        "--header", "X-API-Key:${SPROUTLEARN_API_KEY}"
+      ]
+    }
+  }
+}
+```
+
+```bash
+# macOS / Linux
+export SPROUTLEARN_API_KEY=sk_sl_你的Key
+# Windows PowerShell
+setx SPROUTLEARN_API_KEY "sk_sl_你的Key"
+```
 
 ### Cursor / Cline
 
@@ -94,11 +116,11 @@ initialize → tools/list → tools/call
 ### 通用 HTTP 客户端（curl）
 
 ```bash
-# 1) initialize
+# 1) initialize（参数可省略，服务端会按默认协议版本协商）
 curl -s http://<host>:8080/mcp \
   -H 'Content-Type: application/json' \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize"}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
 
 # 2) tools/list
 curl -s http://<host>:8080/mcp \
@@ -112,6 +134,18 @@ curl -s http://<host>:8080/mcp \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"study_overview","arguments":{"class_id":95}}}'
 ```
+
+## 限制与超时（调用前必读）
+
+| 项 | 值 | 说明 |
+| --- | --- | --- |
+| 单次工具超时 | 8 秒 | 超时返回 `43010`，不要自动重试同一请求 |
+| 请求体上限 | 64 KB | 超出返回 `40004`，批量导入请拆分为多次草稿 |
+| 频率限制 | 60 次/分钟 | 超出返回 `42901`/`43007` |
+| 日配额 | 2000 次/天 | 按 Key 计数，用尽当天不可恢复 |
+| 协议版本 | `2025-06-18` | `initialize` 协商不一致时以服务端返回版本为准 |
+
+> 以上数值来自服务端配置，可能随部署调整；以 `initialize` 响应与错误返回为准。
 
 ## 权限与安全
 
