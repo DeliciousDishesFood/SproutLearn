@@ -167,7 +167,9 @@ class OpenAICompatProvider:
                         continue
                     first = choices[0] if isinstance(choices[0], dict) else {}
                     delta = first.get("delta") if isinstance(first.get("delta"), dict) else {}
-                    content = delta.get("content") or delta.get("reasoning_content")
+                    # 只取 content。reasoning_content 是模型的思考过程（DeepSeek 等会单独给），
+                    # 一旦并进正文，学生就会看到「I should say... Careful: don't say...」这类英文草稿。
+                    content = delta.get("content")
                     if isinstance(content, str) and content:
                         yield content
         except httpx.TimeoutException as exc:
