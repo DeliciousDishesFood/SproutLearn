@@ -56,20 +56,57 @@ TOOLS: dict[str, dict[str, Any]] = {
 
 DRAFT_TOOLS = {
     "draft_import_questions": {
-        "description": "提议向班级导入题目（仅草稿，需教师确认）",
+        "description": (
+            "提议向班级导入题目（仅草稿，需教师确认）。MCP 不接收文件/附件："
+            "请把题目按 JSON 数组内联传入 questions。"
+        ),
         "read_only": False,
         "inputSchema": {
             "type": "object",
             "required": ["class_id", "questions"],
             "properties": {
                 "class_id": {"type": "integer"},
-                "questions": {"type": "array", "minItems": 1, "maxItems": 50},
+                "questions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                        "type": "object",
+                        "required": ["type", "stem", "answer"],
+                        "properties": {
+                            "type": {
+                                "type": "string",
+                                "enum": ["single", "multiple", "judge", "blank"],
+                                "description": "单选/多选/判断/填空",
+                            },
+                            "stem": {"type": "string", "description": "题干"},
+                            "options": {
+                                "type": "array",
+                                "description": "选择题选项，如 [{\"key\":\"A\",\"text\":\"...\"}]",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "key": {"type": "string"},
+                                        "text": {"type": "string"},
+                                    },
+                                },
+                            },
+                            "answer": {
+                                "description": "单选传 \"A\"，多选传 [\"A\",\"C\"]，判断传 true/false，多空填空传 [\"空1\",\"空2\"]",
+                            },
+                            "score": {"type": "number", "minimum": 0, "maximum": 100, "default": 5},
+                        },
+                    },
+                },
             },
             "additionalProperties": False,
         },
     },
     "draft_create_paper": {
-        "description": "提议组卷（仅草稿，需教师确认）",
+        "description": (
+            "提议组卷（仅草稿，需教师确认）。question_ids 必须是题库中已存在的题目 id："
+            "先让教师确认 draft_import_questions 草稿，再用 papers/题库列表拿到 id。"
+        ),
         "read_only": False,
         "inputSchema": {
             "type": "object",

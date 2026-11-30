@@ -54,6 +54,38 @@ initialize → tools/list → tools/call
 - **只读**工具直接返回数据，不产生任何写入。
 - **草稿**工具只生成一条待确认草稿，出现在平台的「AI 待办」里。
 
+## 文件与附件：MCP 不接收上传
+
+MCP 是 JSON-RPC 通道，**没有文件上传入口**。如果你在对话里对 AI 说「我把试卷的 PDF 发给你，你导入」，
+AI 只能回答「没有接收文件的入口」——这不是故障，是设计。
+
+题目进青芽只有两条路：
+
+1. **AI 直接内联（适合对话式 AI）**：让 AI 生成题目 JSON，调用 `draft_import_questions`，
+   `questions` 数组就是题目本身，不涉及任何附件。
+2. **平台导入（适合有文件的人）**：教师登录青芽 → 题库 → 导入题目，支持 PDF / Word / PPT / Excel / CSV / JSON / TXT / MD。
+
+`draft_import_questions` 的单题结构（字段名必须一致）：
+
+```json
+{
+  "class_id": 96,
+  "questions": [
+    {
+      "type": "single",
+      "stem": "TCP 三次握手第三次握手的报文是？",
+      "options": [{"key": "A", "text": "SYN"}, {"key": "B", "text": "ACK"}, {"key": "C", "text": "FIN"}, {"key": "D", "text": "RST"}],
+      "answer": "B",
+      "score": 5
+    }
+  ]
+}
+```
+
+- `type` 只能是 `single` / `multiple` / `judge` / `blank`；
+- `answer`：单选传 `"A"`，多选传 `["A","C"]`，判断传 `true` / `false`，多空填空传 `["空1","空2"]`；
+- `draft_create_paper` 的 `question_ids` **必须是题库里已存在的 id**：先让教师确认导入草稿，题目才真正入库并拿到 id。
+
 ## 客户端配置
 
 > 两种接法**互斥**，同一个服务对象里只能选一种：
