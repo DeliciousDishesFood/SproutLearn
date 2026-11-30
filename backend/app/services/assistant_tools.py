@@ -20,7 +20,7 @@ from app.models.student import Student
 from app.services.retrieval.service import SubjectScope, retrieve
 from app.utils.time import iso_utc
 
-TOOL_NAMES = ("study_overview", "wrong_questions", "papers", "scores", "knowledge_search", "class_overview", "student_trend", "class_weak_points")
+TOOL_NAMES = ("study_overview", "wrong_questions", "papers", "scores", "knowledge_search", "class_overview", "student_trend", "class_weak_points", "platform_guide")
 
 
 class _Empty(BaseModel):
@@ -54,6 +54,14 @@ class ClassWeakArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     class_id: int | None = Field(default=None, ge=1)
     top_n: int = Field(default=5, ge=1, le=10)
+
+
+class PlatformGuideArgs(BaseModel):
+    """平台文档检索入参：只接受自然语言问题，不接受任何 id 类字段。"""
+
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=200)
+    top_k: int = Field(default=3, ge=1, le=5)
 
 
 class KnowledgeArgs(BaseModel):
@@ -351,6 +359,59 @@ def class_overview(db: Session, ctx: ToolContext) -> ToolOutcome:
     return ToolOutcome("ok", {"class_id": ctx.class_id, "students": int(students), "papers": int(papers), "submission_rate": rate}, f"本班 {students} 人，{papers} 份作业，提交率 {rate}%")
 
 
+def platform_guide(db: Session, ctx: ToolContext, args: "PlatformGuideArgs") -> ToolOutcome:
+    """检索平台自带的使用文档（MCP 接入、组卷、入班、机器人配置等）。
+
+    与 knowledge_search 的区别：那个查的是**教师上传的课程资料**，本工具查的是
+    **产品自带说明书**，因此不受班级 scope 限制，也不涉及学生数据。
+    """
+    from pathlib import Path
+
+    base = Path(__file__).resolve().parent.parent
+    dirs = [base / "mcp" / "static", base.parent / "content" / "docs"]
+    sections: list[tuple[str, str, str]] = []
+    for directory in dirs:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            try:
+                raw = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            heading = path.stem
+            body: list[str] = []
+            for line in raw.splitlines():
+                if line.startswith("#"):
+                    if body:
+                        sections.append((path.name, heading, "\n".join(body).strip()))
+                    heading = line.lstrip("#").strip() or heading
+                    body = []
+                else:
+                    body.append(line)
+            if body:
+                sections.append((path.name, heading, "\n".join(body).strip()))
+    if not sections:
+        return ToolOutcome("error", {"items": []}, "平台文档暂不可用", degraded=True, error_code=50301)
+
+    query = args.query.strip()
+    grams = {query[i : i + 2] for i in range(max(0, len(query) - 1))} | {query}
+    scored: list[tuple[int, str, str, str]] = []
+    for source, heading, text in sections:
+        haystack = heading * 3 + text
+        score = sum(haystack.count(gram) for gram in grams if gram)
+        if score:
+            scored.append((score, source, heading, text))
+    scored.sort(key=lambda item: item[0], reverse=True)
+
+    items = [
+        {"source": source, "heading": heading, "excerpt": text[:360]}
+        for _, source, heading, text in scored[: args.top_k]
+    ]
+    if not items:
+        return ToolOutcome("ok", {"items": []}, "平台文档未覆盖该问题")
+    return ToolOutcome("ok", {"items": items}, "找到 %d 条平台文档" % len(items))
+
+
 def parse_arguments(name: str, args: dict[str, Any]) -> tuple[BaseModel, ToolOutcome | None]:
     if name == "scores":
         return ScoresArgs.model_validate(args), None
@@ -364,6 +425,8 @@ def parse_arguments(name: str, args: dict[str, Any]) -> tuple[BaseModel, ToolOut
         return StudentTrendArgs.model_validate(args), None
     if name == "class_weak_points":
         return ClassWeakArgs.model_validate(args), None
+    if name == "platform_guide":
+        return PlatformGuideArgs.model_validate(args), None
     return _Empty.model_validate(args), None
 
 
@@ -387,4 +450,6 @@ def execute(db: Session, ctx: ToolContext, name: str, args: dict[str, Any]) -> T
         return class_weak_points(db, ctx, parsed)  # type: ignore[arg-type]
     if name == "knowledge_search":
         return knowledge_search(db, ctx, parsed)  # type: ignore[arg-type]
+    if name == "platform_guide":
+        return platform_guide(db, ctx, parsed)  # type: ignore[arg-type]
     return ToolOutcome("denied", {}, "无法执行该操作", error_code=43004)

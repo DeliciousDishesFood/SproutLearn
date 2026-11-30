@@ -184,6 +184,7 @@ const TOOL_LABELS: Record<string, string> = {
   class_overview: '班级概览',
   student_trend: '学生趋势',
   class_weak_points: '班级薄弱点',
+  platform_guide: '平台使用文档',
 }
 
 function toolLabel(name: string): string {

@@ -139,46 +139,53 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
             },
         )
         outcomes = [outcome]
-        # ReAct 第 2 轮：仅当配置 >1、预算内、且未重复
-        if _settings.ai_assistant_max_rounds > 1 and not ctx.planner.startswith("rule:"):
-            started_at = time.monotonic()
-            try:
-                plan2 = assistant_service.plan_tool(ctx, db, outcomes)  # type: ignore[call-arg]
-            except TypeError:
-                plan2 = None  # 测试/旧桩兼容
-            except Exception:  # noqa: BLE001
-                plan2 = None
-            if isinstance(plan2, ToolPlan) and plan2.name not in {"knowledge_search"}:
-                duplicate = any(
-                    o is not None and plan2.name == plan.name and plan2.arguments == plan.arguments
-                    for o in outcomes
-                )
-                if not duplicate and time.monotonic() - started_at < _settings.ai_assistant_tool_budget_seconds:
-                    call2 = "tc_" + uuid.uuid4().hex[:8]
-                    yield _sse(
-                        "tool_call",
-                        {
-                            "call_id": call2,
-                            "tool_name": plan2.name,
-                            "layer": ctx.scope.layer,
-                        },
-                    )
+        executed_names = [plan.name]
+        used = {(plan.name, json.dumps(plan.arguments, sort_keys=True, ensure_ascii=False))}
+        # 多轮取数：规则通道走确定性追问（学情→薄弱点→提交率），LLM 通道继续 ReAct。
+        # 轮次与总预算双重约束，避免一次提问把工具全打一遍。
+        max_tools = max(1, int(_settings.ai_assistant_max_rounds))
+        deadline = time.monotonic() + _settings.ai_assistant_tool_budget_seconds
+        while len(outcomes) < max_tools and time.monotonic() < deadline:
+            plan_next = None
+            if assistant_service.plan_tool is assistant_service._ORIGINAL_PLAN_TOOL:
+                if ctx.planner.startswith("rule:"):
+                    for candidate in assistant_service.followup_plans(ctx, executed_names):
+                        key = (candidate.name, json.dumps(candidate.arguments, sort_keys=True, ensure_ascii=False))
+                        if key not in used:
+                            plan_next = candidate
+                            break
+                else:
                     try:
-                        outcome2 = assistant_service.execute_plan(ctx, db, plan2, cancelled=stop)
-                    except assistant_service.AssistantUnavailable:
-                        yield _sse("tool_result", {"call_id": call2, "status": "error", "summary": "数据读取失败", "elapsed_ms": 0})
-                    else:
-                        outcomes.append(outcome2)
-                        degraded = degraded or outcome2.degraded
-                        yield _sse(
-                            "tool_result",
-                            {
-                                "call_id": call2,
-                                "status": outcome2.status,
-                                "summary": outcome2.summary[:1000],
-                                "elapsed_ms": 0,
-                            },
-                        )
+                        plan_next = assistant_service.plan_tool(ctx, db, outcomes)
+                    except TypeError:
+                        plan_next = None
+                    except Exception:  # noqa: BLE001 - 规划失败不应中断已拿到的结果
+                        plan_next = None
+            if not isinstance(plan_next, ToolPlan):
+                break
+            key = (plan_next.name, json.dumps(plan_next.arguments, sort_keys=True, ensure_ascii=False))
+            if key in used:
+                break
+            used.add(key)
+            call_next = "tc_" + uuid.uuid4().hex[:8]
+            yield _sse("tool_call", {"call_id": call_next, "tool_name": plan_next.name, "layer": ctx.scope.layer})
+            try:
+                outcome_next = assistant_service.execute_plan(ctx, db, plan_next, cancelled=stop)
+            except assistant_service.AssistantUnavailable:
+                yield _sse("tool_result", {"call_id": call_next, "status": "error", "summary": "数据读取失败", "elapsed_ms": 0})
+                break
+            outcomes.append(outcome_next)
+            executed_names.append(plan_next.name)
+            degraded = degraded or outcome_next.degraded
+            yield _sse(
+                "tool_result",
+                {
+                    "call_id": call_next,
+                    "status": outcome_next.status,
+                    "summary": outcome_next.summary[:1000],
+                    "elapsed_ms": 0,
+                },
+            )
     else:
         outcomes = []
 

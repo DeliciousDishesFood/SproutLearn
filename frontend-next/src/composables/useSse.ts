@@ -94,6 +94,7 @@ const TOOL_NAMES = new Set([
   'class_overview',
   'student_trend',
   'class_weak_points',
+  'platform_guide',
 ])
 const TOOL_CALL_ID = /^tc_[0-9a-f]{8}$/
 
