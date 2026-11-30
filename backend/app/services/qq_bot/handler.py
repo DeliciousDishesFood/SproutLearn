@@ -152,7 +152,7 @@ def _do_bind(db: Session, *, code: str, openid: str) -> str:
         result = binding_service.bind_qq_by_openid(db, code=code, qq_openid=openid)
     except AppException as exc:
         if exc.code == ErrorCode.QQ_ALREADY_BOUND:
-            return "绑定码无效/已被占用"
+            return "该 QQ 已绑定其他学号。请先发送「解绑」，再用新的绑定码重新绑定。"
         if exc.code == ErrorCode.CLASS_FORBIDDEN:
             return "老师未开放机器人绑定"
         if exc.code == ErrorCode.BIND_CODE_INVALID:
@@ -165,7 +165,7 @@ def _do_bind(db: Session, *, code: str, openid: str) -> str:
     klass = db.get(Class, result["class_id"])
     if klass is not None:
         class_name = klass.class_name
-    return f"已绑定 {result['student_no']}/{class_name or result['class_code']}"
+    return f"已绑定 {result.get('student_no') or '学号未分配'}/{class_name or result['class_code']}"
 
 
 def _do_group_bind(
