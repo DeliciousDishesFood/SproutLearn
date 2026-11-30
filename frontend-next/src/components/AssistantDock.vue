@@ -25,11 +25,13 @@ const props = withDefaults(
     prefill?: string
     context?: string
     task?: string
+    /** 自定义开场白；不给则按角色与 task 生成默认文案。 */
+    opening?: string
     classId?: number | null
     /** 学生不带 class_id（后端 43006）；教师必须带 class_id（后端 40001）。 */
     role?: Role
   }>(),
-  { prefill: '', context: '今日任务', task: '', classId: null, role: 'student' },
+  { prefill: '', context: '今日任务', task: '', opening: '', classId: null, role: 'student' },
 )
 
 const emit = defineEmits<{ close: [] }>()
@@ -74,6 +76,7 @@ function openingFor(task: string): string {
   if (props.role === 'teacher') {
     return `${greeting()}。我可以帮你汇总这个班的学情、薄弱点、作业提交与成绩分布。\n\n想先看哪一块？`
   }
+  if (props.opening.trim()) return props.opening.trim()
   const target = task ? `今天还有一份《${task}》没完成。` : '系统作业已经清完，正好适合复盘。'
   return `${greeting()}。${target}\n\n要我帮你把今天的复习顺序排一下，还是先讲一个最容易丢分的知识点？`
 }

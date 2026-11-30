@@ -391,9 +391,9 @@ onBeforeUnmount(() => {
       </span>
     </button>
 
-    <!-- 学生：AI 助手常驻悬浮入口；工作台内由页面自身的 dock/FAB 承担 -->
+    <!-- 学生：AI 助手常驻悬浮入口；工作台与作答结果页由页面自身的 dock/FAB 承担 -->
     <button
-      v-if="!isTeacher && route.path !== '/student'"
+      v-if="!isTeacher && route.path !== '/student' && !/^\/student\/attempts\/\d+\/result$/.test(route.path)"
       class="student-ai-fab"
       type="button"
       aria-label="打开小芽 AI 助手"

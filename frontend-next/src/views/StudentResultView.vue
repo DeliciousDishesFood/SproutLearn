@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '@/components/Icon.vue'
+import AssistantDock from '@/components/AssistantDock.vue'
 import { attemptsApi } from '@/api'
 import type { AnswerResultRow, AttemptResult } from '@/api/types'
 import {
@@ -74,6 +75,50 @@ async function load(): Promise<void> {
   }
 }
 
+/* ---------- 小芽：整卷复盘 + 单题引导 ---------- */
+const assistantOpen = ref(false)
+const assistantPrefill = ref('')
+const askLoading = ref<number | null>(null)
+const askText = ref<Record<number, string>>({})
+const askError = ref<Record<number, string>>({})
+
+const paperTitle = computed(() => paper.value?.title || '这份作业')
+
+function openAssistant(prefill?: string): void {
+  assistantPrefill.value = prefill ?? `帮我复盘《${paperTitle.value}》，先说我最该补的是哪一块`
+  assistantOpen.value = true
+}
+
+function closeAssistant(): void {
+  assistantOpen.value = false
+}
+
+/**
+ * 单题「讲讲这道题」：调用 /attempts/{id}/ask，苏格拉底式引导。
+ * 后端明确不返回标准答案，因此这里只展示引导文本，不在前端臆测答案。
+ */
+async function askAbout(row: AnswerResultRow): Promise<void> {
+  if (askLoading.value !== null) return
+  askLoading.value = row.question_id
+  askError.value = { ...askError.value, [row.question_id]: '' }
+  try {
+    const res = await attemptsApi.ask(attemptId.value, {
+      question_id: row.question_id,
+      message: row.is_correct
+        ? '这道题我答对了，帮我总结一下考点'
+        : '这道题我为什么错？一步步引导我，不要直接给答案',
+    })
+    askText.value = { ...askText.value, [row.question_id]: res.answer }
+  } catch (cause) {
+    askError.value = {
+      ...askError.value,
+      [row.question_id]: messageOf(cause, '小芽暂时没空，稍后再试一次'),
+    }
+  } finally {
+    askLoading.value = null
+  }
+}
+
 function optionClass(row: AnswerResultRow, key: string): Record<string, boolean> {
   const state = optionState(row.standard_answer, row.raw_answer, key)
   return {
@@ -143,6 +188,10 @@ onMounted(() => {
           </p>
         </div>
         <div class="page-actions">
+          <button type="button" class="btn btn--ink btn--sm" @click="openAssistant()">
+            <Icon name="message" :size="14" />
+            问问小芽
+          </button>
           <RouterLink :to="homeworkPath" class="btn btn--ghost btn--sm">
             <Icon name="arrowLeft" :size="13" />
             回到作业
@@ -287,6 +336,24 @@ onMounted(() => {
                   <Icon name="clock" :size="11" />
                   老师复核后分数可能调整
                 </span>
+                <button
+                  type="button"
+                  class="ans__ask"
+                  :disabled="askLoading === row.question_id"
+                  @click="askAbout(row)"
+                >
+                  <Icon name="message" :size="12" />
+                  {{ askLoading === row.question_id ? '小芽思考中…' : '讲讲这道题' }}
+                </button>
+              </div>
+
+              <div v-if="askText[row.question_id] || askError[row.question_id]" class="ans__ai">
+                <p class="ans__ai-label">
+                  <Icon name="message" :size="12" />
+                  小芽引导
+                </p>
+                <p v-if="askError[row.question_id]" class="ans__ai-error">{{ askError[row.question_id] }}</p>
+                <p v-else class="ans__ai-text">{{ askText[row.question_id] }}</p>
               </div>
             </li>
           </ol>
@@ -302,6 +369,29 @@ onMounted(() => {
         分数与解析来自 /attempts/{id}/result 的真实判分；若含待复核题，老师改分后这里会更新。
       </p>
     </template>
+
+    <button v-if="!assistantOpen" class="result-ask-fab" type="button" @click="openAssistant()">
+      <Icon name="message" :size="16" />
+      问小芽
+    </button>
+
+    <!-- 助手留在本页打开：任务与上下文取当前试卷，避免跳回首页丢失复盘对象 -->
+    <Teleport to="body">
+      <Transition name="sheet">
+        <div v-if="assistantOpen" class="result-sheet-layer">
+          <div class="result-sheet-backdrop" @click="closeAssistant" />
+          <div class="result-sheet" role="dialog" aria-modal="true" aria-label="小芽 AI 助手">
+            <AssistantDock
+              :prefill="assistantPrefill"
+              :task="paperTitle"
+              :opening="`《${paperTitle}》已经交完了，我陪你把这份卷子过一遍：哪几道题最该重做、错在哪、下一步补什么。`"
+              :context="`复盘 · 《${paperTitle}》`"
+              @close="closeAssistant"
+            />
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -875,4 +965,137 @@ onMounted(() => {
     width: 100%;
   }
 }
+/* ---------- 小芽：单题引导与右侧抽屉 ---------- */
+.ans__ask {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--color-ink-soft);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+
+.ans__ask:hover:not(:disabled) {
+  border-color: var(--color-lime-line);
+  color: var(--color-ink);
+}
+
+.ans__ask:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ans__ai {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--color-lime-line);
+  border-radius: 0 10px 10px 0;
+  background: #f7faf5;
+}
+
+.ans__ai-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: #7b8b80;
+}
+
+.ans__ai-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-ink);
+  white-space: pre-wrap;
+}
+
+.ans__ai-error {
+  margin: 0;
+  font-size: 12.5px;
+  color: #c0553e;
+}
+
+.result-ask-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 12px 30px rgba(16, 26, 20, 0.24);
+  cursor: pointer;
+}
+
+.result-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.result-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(22, 32, 42, 0.34);
+  backdrop-filter: blur(8px);
+}
+
+.result-sheet {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(430px, 100vw);
+  padding: 14px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.96), rgba(248, 251, 250, 0.9));
+  box-shadow: -18px 0 50px rgba(13, 23, 18, 0.18);
+  animation: result-drawer-in 240ms var(--ease-soft) both;
+}
+
+.result-sheet :deep(.dock) {
+  height: 100%;
+}
+
+@keyframes result-drawer-in {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .result-ask-fab {
+    display: none;
+  }
+
+  .result-sheet {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: auto;
+    max-height: 88dvh;
+    border-radius: 28px 28px 0 0;
+    padding: 16px 16px max(14px, env(safe-area-inset-bottom));
+  }
+}
+
 </style>

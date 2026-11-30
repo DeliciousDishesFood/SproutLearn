@@ -227,6 +227,44 @@ def test_empty_selected_history_truncation_and_rate_limit(
     assert limited.json()["code"] == 42901
 
 
+def test_submitted_homework_allows_error_review(
+    client, teacher_token, klass, student, monkeypatch
+):
+    """交卷后结果页复盘的题目，允许读取本题答案与解析讲错因。"""
+    qid = _import_question(
+        client, teacher_token, klass["id"], answer=True, analysis="TCP 属于传输层"
+    )
+    paper = _paper(client, teacher_token, klass["id"], qid, kind="homework")
+    attempt = _attempt(client, student["token"], paper["id"])
+    saved = client.put(
+        f"/api/v1/attempts/{attempt['id']}/answers/{qid}",
+        headers=auth(student["token"]),
+        json={"answer": False},
+    )
+    assert saved.status_code == 200, saved.text
+    submitted = client.post(
+        f"/api/v1/attempts/{attempt['id']}/submit", headers=auth(student["token"])
+    )
+    assert submitted.status_code == 200, submitted.text
+
+    captured: list[dict] = []
+    _fake_llm(monkeypatch, captured)
+    monkeypatch.setattr(
+        student_chat_service.bot_chat_service, "retrieve_chunks", lambda *a, **k: []
+    )
+    response = client.post(
+        f"/api/v1/attempts/{attempt['id']}/ask",
+        headers=auth(student["token"]),
+        json={"question_id": qid, "message": "这道题我为什么错？"},
+    )
+    assert response.status_code == 200, response.text
+    prompt = "\n".join(message["content"] for message in captured)
+    assert "【学生的答案】False" in prompt
+    assert "【标准答案】True" in prompt
+    assert "TCP 属于传输层" in prompt
+    assert "【学生的问题】这道题我为什么错？" in prompt
+
+
 def test_resume_paper_has_kind(client, teacher_token, klass, student):
     qid = _import_question(client, teacher_token, klass["id"])
     paper = _paper(client, teacher_token, klass["id"], qid, kind="practice")
