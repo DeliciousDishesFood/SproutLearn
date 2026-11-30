@@ -131,6 +131,7 @@ def _help_text(*, teacher: bool = False) -> str:
         return (
             "可用教师命令：\n"
             "作业：最近一次作业概览\n"
+            "成绩：最近一次成绩概览（平均分/及格率）\n"
             "作业情况：完整未交名单\n"
             "催交：提醒未交学生（@ 失败时发名单）\n"
             "作业通知：把最近作业以被动消息发到本群\n"
@@ -261,6 +262,35 @@ def _teacher_overview(db: Session, *, class_id: int, full: bool = False) -> str:
         f"截止：{fmt_dt(paper.due_at) or '未设置'}（{_remaining(paper.due_at)}）\n"
         f"已交：{submitted}/{total}\n"
         f"未交（{len(missing)}）：{names}{suffix}"
+    )
+
+
+def _teacher_scores(db: Session, *, class_id: int) -> str:
+    """教师「成绩」：最近一次已发布作业/练习的分数概览。"""
+    paper = _latest_homework(db, class_id)
+    if paper is None:
+        return "班级暂无已发布的作业或练习，暂无成绩。"
+    attempts = (
+        db.query(Attempt)
+        .filter(
+            Attempt.paper_id == paper.id,
+            Attempt.status.in_(("submitted", "graded")),
+            Attempt.full_score > 0,
+        )
+        .all()
+    )
+    if not attempts:
+        return f"最近作业：《{paper.title}》\n尚无已交卷作答，暂无成绩。"
+    full = float(attempts[0].full_score) or 100.0
+    scores = [float(item.total_score or 0) for item in attempts]
+    average = sum(scores) / len(scores)
+    passed = sum(1 for value in scores if value >= full * 0.6)
+    return (
+        f"最近成绩：《{paper.title}》\n"
+        f"已评分：{len(scores)} 人 ｜ 满分：{full:g}\n"
+        f"平均分：{average:.1f}（得分率 {average / full * 100:.1f}%）\n"
+        f"最高：{max(scores):g} ｜ 最低：{min(scores):g}\n"
+        f"及格率：{passed / len(scores) * 100:.1f}%（≥{full * 0.6:g} 分）"
     )
 
 
@@ -445,6 +475,17 @@ def _handle_event_impl(db: Session, event: dict[str, Any]) -> dict[str, Any] | N
             )
         return _reply(
             _teacher_unbind(db, config=config, openid=openid),
+            group_openid=group_openid,
+            user_openid=openid,
+        )
+    if command == "成绩" and is_teacher:
+        # 教师问成绩问的是全班，不能落到学生绑定分支。
+        if config is None:
+            return _reply(
+                "本群尚未绑定班级。", group_openid=group_openid, user_openid=openid
+            )
+        return _reply(
+            _teacher_scores(db, class_id=config.class_id),
             group_openid=group_openid,
             user_openid=openid,
         )
