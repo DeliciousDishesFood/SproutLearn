@@ -192,6 +192,7 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
     try:
         llm_degraded = False
         text_parts: list[str] = []
+        state: dict = {}
         if outcome is not None:
             if assistant_service.generate is not assistant_service._ORIGINAL_GENERATE:
                 generated = assistant_service.generate(ctx, outcome)
@@ -201,7 +202,6 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
                     text = generated
                 text_parts.append(text)
             else:
-                state: dict = {}
                 for chunk in assistant_service.generate_stream(ctx, outcomes or [outcome], state):
                     text_parts.append(chunk)
                     yield _sse("delta", {"content": chunk})
@@ -226,7 +226,7 @@ def _events(ctx: AssistantContext, quota_denied: str | None, db: Session, stop: 
     if not text_parts:
         for chunk in assistant_service.split_delta(text):
             yield _sse("delta", {"content": chunk})
-    yield _sse("done", {"finish_reason": "length" if len(text) >= _settings.ai_assistant_max_answer_chars else "stop", "degraded": degraded})
+    yield _sse("done", {"finish_reason": state.get("finish_reason") or "stop", "degraded": degraded})
 
 
 async def _stream_with_heartbeat(ctx: AssistantContext, denial: str | None, db: Session, request: Request):

@@ -35,6 +35,34 @@ def _sse(delta: dict) -> str:
     return "data: " + json.dumps({"choices": [{"delta": delta}]}, ensure_ascii=False)
 
 
+class _CaptureClient:
+    def __init__(self) -> None:
+        self.payload: dict | None = None
+
+    def stream(self, *args, **kwargs):
+        self.payload = kwargs.get("json")
+        return _FakeResponse(["data: [DONE]"])
+
+
+def _provider(client, **kwargs) -> OpenAICompatProvider:
+    return OpenAICompatProvider(
+        name="deepseek",
+        base_url="http://example.invalid/v1",
+        api_key="k",
+        model="deepseek-flash",
+        timeout_seconds=5,
+        client=client,
+        **kwargs,
+    )
+
+
+def test_disable_thinking_sends_flag():
+    """思考 token 会挤占 max_tokens，deepseek 通道必须显式关闭思考。"""
+    client = _CaptureClient()
+    list(_provider(client, disable_thinking=True).chat_stream([{"role": "user", "content": "hi"}]))
+    assert client.payload["thinking"] == {"type": "disabled"}
+
+
 def test_stream_only_yields_content_not_reasoning():
     """DeepSeek 等会额外给 reasoning_content，不能当正文输出。"""
     lines = [

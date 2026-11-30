@@ -39,6 +39,9 @@ def _build_deepseek(settings: Settings) -> LLMProvider:
         model=settings.deepseek_model,
         timeout_seconds=settings.llm_timeout_seconds,
         max_retries=settings.llm_max_retries,
+        # deepseek-flash 默认带思考，思考 token 也占 max_tokens，会把正文挤成半句话；
+        # 我们的答案流本来就丢弃 reasoning_content，这里直接关掉思考。
+        disable_thinking=True,
     )
 
 

@@ -53,6 +53,7 @@ class ModelRouter:
         else:
             self._circuits = {provider.name: CircuitState() for provider in self.providers}
         self.last_stream_degraded = False
+        self.last_stream_finish_reason: str | None = None
 
     def _audit(self, from_name: str | None, to_name: str | None, reason: str, attempt: int) -> None:
         event = {
@@ -173,6 +174,7 @@ class ModelRouter:
                     yield chunk
                 self._record_success(name)
                 self.last_stream_degraded = degraded or index > 1
+                self.last_stream_finish_reason = getattr(provider, "last_finish_reason", None)
                 return
             except LLMError as exc:
                 self._record_failure(name)

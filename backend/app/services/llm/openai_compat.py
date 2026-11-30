@@ -50,6 +50,7 @@ class OpenAICompatProvider:
         fallback_model: str | None = None,
         client: httpx.Client | None = None,
         sleep_fn=time.sleep,
+        disable_thinking: bool = False,
     ) -> None:
         self.name = name
         self.base_url = base_url.rstrip("/")
@@ -60,6 +61,8 @@ class OpenAICompatProvider:
         self.fallback_model = fallback_model
         self._client = client or httpx.Client(timeout=timeout_seconds)
         self._sleep = sleep_fn
+        self.disable_thinking = disable_thinking
+        self.last_finish_reason: str | None = None
 
     def available(self) -> bool:
         return bool(self.api_key and self.base_url and self.model)
@@ -132,6 +135,8 @@ class OpenAICompatProvider:
         for key in ("temperature", "max_tokens", "top_p"):
             if key in kwargs and kwargs[key] is not None:
                 payload[key] = kwargs[key]
+        if self.disable_thinking:
+            payload["thinking"] = {"type": "disabled"}
         try:
             with self._client.stream(
                 "POST",
@@ -166,6 +171,10 @@ class OpenAICompatProvider:
                     if not isinstance(choices, list) or not choices:
                         continue
                     first = choices[0] if isinstance(choices[0], dict) else {}
+                    finish = first.get("finish_reason")
+                    if finish:
+                        # 记录收尾原因：length 表示撞了 max_tokens，正文会被截断。
+                        self.last_finish_reason = str(finish)
                     delta = first.get("delta") if isinstance(first.get("delta"), dict) else {}
                     # 只取 content。reasoning_content 是模型的思考过程（DeepSeek 等会单独给），
                     # 一旦并进正文，学生就会看到「I should say... Careful: don't say...」这类英文草稿。
@@ -182,6 +191,8 @@ class OpenAICompatProvider:
         for key in ("temperature", "max_tokens", "top_p"):
             if key in kwargs and kwargs[key] is not None:
                 payload[key] = kwargs[key]
+        if self.disable_thinking:
+            payload["thinking"] = {"type": "disabled"}
         try:
             response = self._client.post(
                 f"{self.base_url}/chat/completions",
