@@ -1113,6 +1113,13 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
+  /* 手机上助手铺满大半屏，半透明会让下面题目文字透上来、看起来像界面重叠，
+     所以这里单独把遮罩和助手底色做实。 */
+  .result-sheet-backdrop {
+    background: rgba(16, 26, 20, 0.28);
+    backdrop-filter: blur(2px);
+  }
+
   .result-sheet {
     top: auto;
     left: 12px;
@@ -1126,6 +1133,12 @@ onMounted(() => {
   .result-sheet :deep(.dock) {
     height: 88dvh;
     min-height: 0;
+    background: #fbfdfb;
+    backdrop-filter: none;
+  }
+
+  .ans {
+    background: rgba(255, 255, 255, 0.94);
   }
 }
 
