@@ -165,7 +165,7 @@ class Settings(BaseSettings):
     email_send_timeout_seconds: int = 10
 
     # ---------- 模型路由（M2A） ----------
-    llm_chain: str = "amd,zhipu,deepseek"
+    llm_chain: str = "deepseek,amd,zhipu"
     llm_timeout_seconds: int = 15
     llm_explain_timeout_seconds: int = 45
     llm_max_retries: int = 1

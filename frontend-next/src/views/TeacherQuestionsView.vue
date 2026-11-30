@@ -70,6 +70,8 @@ const importOpen = ref(false)
 const importStep = ref<1 | 2 | 3>(1)
 const importText = ref('')
 const importFilename = ref('')
+/** 二进制文档（PDF/Word/PPT/Excel）原样保留，交给后端 AI 抽取文本。 */
+const importFile = ref<File | null>(null)
 const importError = ref('')
 const importBusy = ref(false)
 const templatePreview = ref<ImportPreviewResult | null>(null)
@@ -444,6 +446,7 @@ function resetImport(): void {
   importStep.value = 1
   importText.value = ''
   importFilename.value = ''
+  importFile.value = null
   importError.value = ''
   templatePreview.value = null
   aiPreview.value = null
@@ -471,23 +474,49 @@ function importErrorText(cause: unknown, fallback: string): string {
   return teacherErrorMessage(cause, fallback)
 }
 
+const TEXT_EXTS = ['txt', 'md', 'markdown', 'csv']
+const BINARY_EXTS = ['pdf', 'docx', 'pptx', 'xlsx', 'xls', 'json']
+const MAX_BINARY_BYTES = 20 * 1024 * 1024
+
+/** 二进制文档直接走 AI 识别，模板解析只认结构化/纯文本。 */
+function isBinaryDoc(name: string): boolean {
+  return BINARY_EXTS.some((ext) => name.endsWith(`.${ext}`))
+}
+
 async function onImportFile(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
   const lower = file.name.toLowerCase()
-  if (!/\.(txt|md|csv)$/.test(lower)) {
-    importError.value = '只支持 .txt / .md / .csv 文本文件；PDF/Word 请先用 AI 预览入口。'
+  const ext = lower.slice(lower.lastIndexOf('.') + 1)
+  const known = TEXT_EXTS.includes(ext) || BINARY_EXTS.includes(ext)
+  if (!known) {
+    importError.value = '支持 PDF / Word / PPT / Excel / CSV / JSON / TXT / MD 文件。'
+    input.value = ''
+    return
+  }
+  if (file.size > MAX_BINARY_BYTES) {
+    importError.value = '文件超过 20MB，请拆分后导入。'
+    input.value = ''
+    return
+  }
+  if (isBinaryDoc(lower)) {
+    // 二进制文档无法在前端读成文本：只记下文件，等「AI 智能识别」时整份上传。
+    importFile.value = file
+    importFilename.value = file.name
+    importText.value = ''
+    importError.value = ''
     input.value = ''
     return
   }
   if (file.size > 2 * 1024 * 1024) {
-    importError.value = '文件超过 2MB，请拆分后导入。'
+    importError.value = '文本文件超过 2MB，请拆分后导入。'
     input.value = ''
     return
   }
   try {
     importText.value = await file.text()
+    importFile.value = null
     importFilename.value = file.name
     importError.value = ''
   } catch {
@@ -665,15 +694,22 @@ function templateUpload(): { blob: Blob; filename: string } {
   }
 }
 
-/** AI 预览使用原文（后端 AI 解析支持 txt/md/csv/json）。 */
+/** AI 预览：二进制文档整份上传，文本/粘贴内容走原文。 */
 function aiUpload(): { blob: Blob; filename: string } {
+  if (importFile.value) return { blob: importFile.value, filename: importFile.value.name }
   return { blob: importBlob(), filename: importName() }
 }
 
 async function runImportPreview(): Promise<void> {
   if (importBusy.value || aiBusy.value) return
+  if (importFile.value) {
+    // PDF/Word/PPT/Excel 没有模板结构，直接进 AI 识别。
+    importError.value = ''
+    await runAiPreview()
+    return
+  }
   if (!importText.value.trim()) {
-    importError.value = '先粘贴题目文本，或选择一个 .txt / .md / .csv 文件。'
+    importError.value = '先粘贴题目文本，或选择一个文档文件（PDF/Word/PPT/Excel/CSV/TXT/MD）。'
     return
   }
   importBusy.value = true
@@ -702,7 +738,7 @@ async function runImportPreview(): Promise<void> {
 
 async function runAiPreview(): Promise<void> {
   if (aiBusy.value || importBusy.value) return
-  if (!templatePreview.value) {
+  if (!templatePreview.value && !importFile.value) {
     importError.value = '先做一次模板解析，再让 AI 对比识别。'
     return
   }
@@ -719,7 +755,10 @@ async function runAiPreview(): Promise<void> {
       50,
     )
     importStep.value = 3
-    if (aiPreview.value.valid_count > 0) {
+    if (importFile.value) {
+      // 没有模板结果可比，直接采用 AI 识别。
+      importMode.value = 'ai'
+    } else if (aiPreview.value.valid_count > 0) {
       // 默认仍用模板结果；AI 结果作为对比项，由教师显式选择。
       importMode.value = 'template'
     }
@@ -1299,19 +1338,19 @@ onBeforeUnmount(() => {
             <input
               ref="importFileInput"
               type="file"
-              accept=".txt,.md,.csv,text/plain,text/markdown,text/csv"
+              accept=".pdf,.docx,.pptx,.xlsx,.xls,.csv,.json,.txt,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/markdown,text/csv"
               class="sr-only"
               @change="onImportFile"
             />
             <button type="button" class="btn btn--ghost btn--sm" @click="importFileInput?.click()">
               <Icon name="upload" :size="13" />
-              选择 .txt / .md / .csv
+              选择 PDF / Word / PPT / Excel / 文本
             </button>
             <span v-if="importFilename" class="imp-source__name">{{ importFilename }}</span>
             <span v-else class="imp-source__none">未选文件时会使用上方粘贴文本</span>
           </div>
           <p class="imp-source__note">
-            粘贴的 .txt / .md 文本会先转成 CSV 再交给模板解析；AI 对比仍读取原文。
+            PDF / Word / PPT / Excel 直接走 AI 智能识别；.txt / .md 文本会先转成 CSV 交给模板解析，AI 对比读取原文。
           </p>
         </section>
 
@@ -1324,12 +1363,12 @@ onBeforeUnmount(() => {
             :disabled="importBusy || aiBusy"
             @click="runImportPreview"
           >
-            {{ importBusy ? '解析中…' : templatePreview ? '重新做模板解析' : '1. 模板解析预览' }}
+            {{ importBusy ? '解析中…' : importFile ? '开始 AI 识别' : templatePreview ? '重新做模板解析' : '1. 模板解析预览' }}
           </button>
           <button
             type="button"
             class="btn btn--ghost btn--sm"
-            :disabled="!templatePreview || aiBusy || importBusy"
+            :disabled="(!templatePreview && !importFile) || aiBusy || importBusy"
             @click="runAiPreview"
           >
             {{ aiBusy ? 'AI 识别中…' : '2. AI 智能识别对比' }}
