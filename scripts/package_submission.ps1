@@ -72,7 +72,7 @@ $stageRoot = Join-Path $staging $packageName
 New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
 
 # 只复制需要提交的顶层项；.env/uploads/.git 等一概不复制
-$topLevel = @("backend", "frontend-next", "frontend-v3", "frontend", "deploy", "docs", "scripts",
+$topLevel = @("backend", "frontend-next", "deploy", "docs", "scripts",
               "README.md", "PRODUCT.md", ".env.example", ".gitignore", ".gitattributes")
 
 foreach ($name in $topLevel) {
@@ -126,7 +126,7 @@ $videoLine = if ($videoCopied) { "录屏：录屏/操作演示.mp4" } else { "�
 打包时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 
 内容：
-  1. 源码：backend / frontend-next / frontend-v3 / frontend
+  1. 源码：backend / frontend-next（唯一前端）
   2. 配置模板：.env.example（真实 .env 未包含）
   3. 文档：README.md、docs/
   4. $videoLine

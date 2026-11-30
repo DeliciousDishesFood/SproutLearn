@@ -101,9 +101,7 @@ SproutLearn/
 │   ├── alembic/        # 数据库迁移
 │   ├── scripts/        # 种子数据、演示数据、运维脚本
 │   └── tests/          # pytest 用例
-├── frontend-next/      # 【主线】新前端，Vue3 + TS + Vite，端口 5274
-├── frontend-v3/        # 旧前端（冻结，仅作视觉参考，端口 5174）
-├── frontend/           # 早期原型（冻结，不部署）
+├── frontend-next/      # 唯一前端，Vue3 + TS + Vite，端口 5274
 ├── deploy/             # Docker Compose、MySQL 初始化、Nginx
 ├── docs/               # 设计文档、任务包、接口契约、比赛材料
 ├── .env.example        # 环境变量模板（复制为 .env）
@@ -278,7 +276,7 @@ cd frontend-next && npm run typecheck && npm run build
 2. QQ 主动群通知依赖群主在手机 QQ 中开启"机器人主动发言"权限，未开启时会返回真实权限错误；
 3. 邮件验证码依赖真实 SMTP，未配置时注册流程不可完整走通（登录不受影响）；
 4. 主观题 AI 初判为辅助，最终以教师复核为准；
-5. 旧前端 `frontend/`、`frontend-v3/` 保留仅供对照，不再作为部署入口。
+5. 提交包只包含 `frontend-next/`；早期两版前端已从交付物中移除，仅在本仓库历史中留存。
 
 ---
 

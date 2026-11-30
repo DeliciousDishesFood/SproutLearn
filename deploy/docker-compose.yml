@@ -83,8 +83,8 @@ services:
     networks: [sproutlearn_net]
 
   web:
-    # 新前端唯一生产入口；旧 frontend/ 仅保留历史参考。
-    build: ../frontend-v3
+    # 唯一前端生产入口：frontend-next 多阶段构建，产物由 nginx 托管
+    build: ../frontend-next
     restart: always
     ports:
       - "80:80"

@@ -1,0 +1,6 @@
+node_modules
+dist
+docs-next
+.dev-token
+.dev-teacher-token
+*.log
