@@ -73,25 +73,71 @@ def _config(db: Session, class_id: int) -> ClassBotConfig | None:
 def _config_by_group(db: Session, group_openid: str | None) -> ClassBotConfig | None:
     if not group_openid:
         return None
-    # 同一群可能被重复绑定到多个班（多班改造后会真实出现），取最新一条，
-    # 避免 one_or_none() 抛 MultipleResultsFound 导致整条消息无响应。
-    return (
+    rows = (
         db.query(ClassBotConfig)
         .filter(ClassBotConfig.group_openid == group_openid)
         .order_by(ClassBotConfig.id.desc())
-        .first()
+        .limit(2)
+        .all()
     )
+    if not rows:
+        return None
+    if len(rows) > 1:
+        # 一个群被绑到多个班时，只能按最新一条回答；必须留日志，否则答错班毫无痕迹。
+        logger.warning(
+            "qq_bot 群路由冲突 group_openid={} 命中 class_id={} 取最新 class_id={}",
+            group_openid[:12],
+            [item.class_id for item in rows],
+            rows[0].class_id,
+        )
+    return rows[0]
 
 
 def _config_by_teacher(db: Session, openid: str | None) -> ClassBotConfig | None:
     if not openid:
         return None
-    # 同上：一个教师可创建多个班，配置行会多于一条。
-    return (
+    # 一个教师任多个班是合法的，私聊只能按最新一条回答，调用方需提示用户当前班级。
+    rows = (
         db.query(ClassBotConfig)
         .filter(ClassBotConfig.teacher_openid == openid)
         .order_by(ClassBotConfig.id.desc())
-        .first()
+        .limit(2)
+        .all()
+    )
+    if not rows:
+        return None
+    if len(rows) > 1:
+        logger.info(
+            "qq_bot 教师私聊多班 openid={} 命中 class_id={} 取最新 class_id={}",
+            openid[:12],
+            [item.class_id for item in rows],
+            rows[0].class_id,
+        )
+    return rows[0]
+
+
+def _multi_class_hint(db: Session, openid: str) -> str:
+    """老师私聊且名下多于一个班时，明确告知本条按哪个班回答。"""
+    rows = (
+        db.query(ClassBotConfig)
+        .filter(ClassBotConfig.teacher_openid == openid)
+        .order_by(ClassBotConfig.id.desc())
+        .all()
+    )
+    if len(rows) < 2:
+        return ""
+    current = db.get(Class, rows[0].class_id)
+    current_name = current.class_name if current else f"班级 {rows[0].class_id}"
+    others: list[str] = []
+    for row in rows[1:]:
+        klass = db.get(Class, row.class_id)
+        if klass is not None:
+            others.append(klass.class_name)
+    if not others:
+        return ""
+    return (
+        f"\n\n（你名下还有 {'、'.join(others)}；本条按《{current_name}》回答，"
+        "查询其他班请在对应班级群里 @我。）"
     )
 
 
@@ -179,6 +225,23 @@ def _do_group_bind(
     klass = db.get(Class, class_id)
     if klass is None:
         return "群绑定码无效/已过期"
+    occupied = (
+        db.query(ClassBotConfig)
+        .filter(
+            ClassBotConfig.group_openid == group_openid,
+            ClassBotConfig.class_id != class_id,
+        )
+        .order_by(ClassBotConfig.id.desc())
+        .first()
+    )
+    if occupied is not None:
+        # 一个群只能属于一个班；否则消息会按“最新绑定”路由到别的班，答错班还不报错。
+        other = db.get(Class, occupied.class_id)
+        other_name = other.class_name if other else f"班级 {occupied.class_id}"
+        return (
+            f"本群已绑定《{other_name}》，不能重复绑定到《{klass.class_name}》。"
+            "请先在该班解除群绑定后再绑定本班。"
+        )
     config = _config(db, class_id)
     if config is not None and config.teacher_openid and config.teacher_openid != author_openid:
         return "本群已由其他老师绑定，如需更换请先解绑教师"
@@ -429,6 +492,8 @@ def _handle_event_impl(db: Session, event: dict[str, Any]) -> dict[str, Any] | N
     arg = arg.strip()
     config = _context_config(db, group_openid=group_openid, openid=openid)
     is_teacher = bool(config and config.teacher_openid == openid)
+    # 老师在私聊里任多个班时，必须显式说明本条按哪个班回答，避免静默答错班。
+    class_hint = _multi_class_hint(db, openid) if is_teacher and not group_openid else ""
     binding = _binding(db, openid)
     if binding is not None:
         student = db.get(Student, binding.student_id)
@@ -485,7 +550,7 @@ def _handle_event_impl(db: Session, event: dict[str, Any]) -> dict[str, Any] | N
                 "本群尚未绑定班级。", group_openid=group_openid, user_openid=openid
             )
         return _reply(
-            _teacher_scores(db, class_id=config.class_id),
+            _teacher_scores(db, class_id=config.class_id) + class_hint,
             group_openid=group_openid,
             user_openid=openid,
         )
@@ -493,10 +558,10 @@ def _handle_event_impl(db: Session, event: dict[str, Any]) -> dict[str, Any] | N
         if is_teacher:
             if command == "作业":
                 text = _teacher_overview(db, class_id=config.class_id, full=False)
-                return _reply(text, group_openid=group_openid, user_openid=openid)
+                return _reply(text + class_hint, group_openid=group_openid, user_openid=openid)
             if command == "作业情况":
                 text = _teacher_overview(db, class_id=config.class_id, full=True)
-                return _reply(text, group_openid=group_openid, user_openid=openid)
+                return _reply(text + class_hint, group_openid=group_openid, user_openid=openid)
             if command == "催交":
                 return _teacher_remind(db, config=config)
             return _teacher_notice(db, config=config)
