@@ -129,7 +129,10 @@ onMounted(() => {
             <span class="tone" :class="emailBound ? 'tone--lime' : 'tone--warn'">
               {{ emailBound ? '已验证' : '未验证' }}
             </span>
-            <RouterLink to="/account/bind-email" class="btn btn--ghost btn--sm">
+            <RouterLink
+              :to="emailBound ? '/account/bind-email?mode=rebind' : '/account/bind-email'"
+              class="btn btn--ghost btn--sm"
+            >
               {{ emailBound ? '换绑' : '绑定邮箱' }}
             </RouterLink>
           </li>

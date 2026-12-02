@@ -341,8 +341,14 @@ onBeforeUnmount(() => {
             <p class="email-box mono">{{ emailText }}</p>
             <p class="profile__note">
               <span class="dot" />
-              邮箱由服务器脱敏显示，用于登录与找回密码。换绑需要验证新邮箱，将在账号设置页处理。
+              邮箱由服务器脱敏显示，用于登录与找回密码。换绑需要验证当前密码与新邮箱。
             </p>
+            <RouterLink
+              :to="emailVerified ? '/account/bind-email?mode=rebind' : '/account/bind-email'"
+              class="btn btn--ghost btn--sm profile__email-action"
+            >
+              {{ emailVerified ? '换绑邮箱' : '绑定邮箱' }}
+            </RouterLink>
             <p v-if="user.must_bind_email" class="profile__warn">
               <Icon name="alert" :size="14" />
               当前账号还未完成邮箱绑定，请先完成绑定后再使用其他功能。
@@ -749,6 +755,10 @@ onBeforeUnmount(() => {
   flex: none;
   margin-top: 7px;
   background: var(--color-lime);
+}
+
+.profile__email-action {
+  margin-top: 12px;
 }
 
 .profile__warn {

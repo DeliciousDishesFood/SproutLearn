@@ -32,6 +32,11 @@ const errorText = ref('')
 let timer: number | null = null
 
 const alreadyBound = computed(() => Boolean(me.value?.email_verified))
+/** 教师设置/学生资料点「换绑」进入；已绑定时不再走「邮箱已绑定」死胡同。 */
+const rebindRoute = computed(
+  () => route.query.mode === 'rebind' || route.name === 'rebind-email',
+)
+const isRebind = computed(() => rebindRoute.value && alreadyBound.value)
 const canSubmit = computed(
   () =>
     Boolean(
@@ -117,7 +122,7 @@ async function sendCode(): Promise<void> {
   try {
     const result = await authApi.sendEmailCode({
       email: form.email.trim().toLowerCase(),
-      purpose: 'bind_legacy',
+      purpose: isRebind.value ? 'rebind_email' : 'bind_legacy',
       captcha_id: captcha.value.captcha_id,
       captcha_code: captchaCode.value.trim().toUpperCase(),
     })
@@ -150,21 +155,42 @@ async function submit(): Promise<void> {
   }
   sending.value = true
   try {
-    await authApi.bindEmail({
-      email: form.email.trim().toLowerCase(),
-      password: form.password,
-      captcha_id: captcha.value.captcha_id,
-      captcha_code: captchaCode.value.trim().toUpperCase(),
-      email_code: emailCode.value.trim(),
-    })
-    me.value = await authApi.me()
-    session.setUser(me.value)
-    toast.success('邮箱已绑定')
-    await router.replace(homeAfterBind())
+    const email = form.email.trim().toLowerCase()
+    if (isRebind.value) {
+      const result = await authApi.rebindEmail({
+        new_email: email,
+        password: form.password,
+        captcha_id: captcha.value.captcha_id,
+        captcha_code: captchaCode.value.trim().toUpperCase(),
+        email_code: emailCode.value.trim(),
+      })
+      session.adoptAuth(result)
+      session.setUser(result.user)
+      toast.success('邮箱已换绑')
+      await router.replace(homeAfterBind())
+    } else {
+      await authApi.bindEmail({
+        email,
+        password: form.password,
+        captcha_id: captcha.value.captcha_id,
+        captcha_code: captchaCode.value.trim().toUpperCase(),
+        email_code: emailCode.value.trim(),
+      })
+      me.value = await authApi.me()
+      session.setUser(me.value)
+      toast.success('邮箱已绑定')
+      await router.replace(homeAfterBind())
+    }
   } catch (cause) {
-    errorText.value = friendlyError(cause, '绑定没有完成，请重试')
+    const error = cause as { code?: number; status?: number }
+    if (isRebind.value && (error.status === 409 || error.code === 40914)) {
+      errorText.value = '这个邮箱已被其他账号使用'
+    } else {
+      errorText.value = friendlyError(cause, isRebind.value ? '换绑没有完成，请重试' : '绑定没有完成，请重试')
+    }
     captchaCode.value = ''
-    if ((cause as { code?: number })?.code === 40002) await loadCaptcha()
+    // 图形验证码已被本次提交消费，失败后必须换一张。
+    await loadCaptcha()
   } finally {
     sending.value = false
   }
@@ -181,7 +207,7 @@ function logout(): void {
 
 onMounted(async () => {
   await loadMe()
-  if (!alreadyBound.value) await loadCaptcha()
+  if (!alreadyBound.value || rebindRoute.value) await loadCaptcha()
 })
 
 onBeforeUnmount(() => {
@@ -192,11 +218,19 @@ onBeforeUnmount(() => {
 <template>
   <AuthPanel
     eyebrow="ACCOUNT SECURITY · 绑定邮箱"
-    :title="alreadyBound ? '邮箱已绑定。' : '绑定邮箱，找回账号靠它。'"
+    :title="
+      isRebind
+        ? '换绑邮箱。'
+        : alreadyBound
+          ? '邮箱已绑定。'
+          : '绑定邮箱，找回账号靠它。'
+    "
     :subtitle="
-      alreadyBound
-        ? '这个账号已经完成邮箱验证，可以继续使用全部功能。'
-        : '绑定后可用邮箱找回密码，也能接收作业与批改提醒。'
+      isRebind
+        ? '需要验证当前密码与新邮箱，提交后旧邮箱立即失效。'
+        : alreadyBound
+          ? '这个账号已经完成邮箱验证，可以继续使用全部功能。'
+          : '绑定后可用邮箱找回密码，也能接收作业与批改提醒。'
     "
   >
     <template #aside>
@@ -221,7 +255,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-else-if="alreadyBound" class="auth-done">
+    <div v-else-if="alreadyBound && !isRebind" class="auth-done">
       <span class="auth-done__mark"><Icon name="check" :size="24" :stroke="2.4" /></span>
       <dl class="auth-done__facts">
         <div>
@@ -243,12 +277,13 @@ onBeforeUnmount(() => {
     <form v-else class="auth-form" novalidate @submit.prevent="submit">
       <div class="auth-form__notice">
         <Icon name="info" :size="14" />
-        <span>当前账号还没有完成邮箱验证。绑定后才能继续使用学习功能。</span>
+        <span v-if="isRebind">换绑后旧邮箱立即失效，请确认新邮箱可以正常收信；提交时会再验证当前密码。</span>
+        <span v-else>当前账号还没有完成邮箱验证。绑定后才能继续使用学习功能。</span>
       </div>
 
       <AppInput
         v-model="form.email"
-        label="要绑定的邮箱"
+        :label="isRebind ? '新邮箱' : '要绑定的邮箱'"
         type="email"
         autocomplete="email"
         placeholder="name@example.com"
@@ -293,7 +328,7 @@ onBeforeUnmount(() => {
 
       <button type="submit" class="btn btn--primary auth-submit" :disabled="sending || !canSubmit">
         <span v-if="sending" class="auth-spinner" aria-hidden="true" />
-        <span>{{ sending ? '正在绑定…' : '绑定邮箱' }}</span>
+        <span>{{ sending ? (isRebind ? '正在换绑…' : '正在绑定…') : isRebind ? '确认换绑' : '绑定邮箱' }}</span>
         <Icon v-if="!sending" name="arrowRight" :size="15" />
       </button>
     </form>

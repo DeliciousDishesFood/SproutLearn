@@ -58,6 +58,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '绑定邮箱', bare: true },
   },
   {
+    path: '/account/rebind-email',
+    name: 'rebind-email',
+    component: () => import('@/views/BindEmailView.vue'),
+    meta: { title: '换绑邮箱', bare: true },
+  },
+  {
     path: '/kitchen-sink',
     name: 'kitchen-sink',
     component: () => import('@/views/KitchenSinkView.vue'),

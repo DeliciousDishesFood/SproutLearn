@@ -11,6 +11,7 @@ export type EmailPurpose =
   | 'reset_password'
   | 'bind_legacy'
   | 'rebind_email'
+  | 'rebind_email'
   | 'change_password'
   | 'export_data'
 
