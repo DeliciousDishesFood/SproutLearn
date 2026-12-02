@@ -14,6 +14,7 @@ import type {
 } from '@/api/types'
 import { teacherErrorMessage, useTeacherClass } from '@/composables/useTeacherClass'
 import { formatDateTime } from '@/lib/format'
+import { copyText } from '@/utils/clipboard'
 import { toast } from '@/composables/useToast'
 
 const route = useRoute()
@@ -231,10 +232,11 @@ async function copyGroupCode(): Promise<void> {
   if (!groupCode.value?.code || groupCopying.value) return
   groupCopying.value = true
   try {
-    await navigator.clipboard.writeText(groupCode.value.code)
-    toast.success('群绑定码已复制')
-  } catch {
-    toast.error('复制失败，请手动选择绑定码')
+    if (await copyText(groupCode.value.code)) {
+      toast.success('群绑定码已复制')
+    } else {
+      toast.error('复制失败，请手动选择绑定码')
+    }
   } finally {
     groupCopying.value = false
   }
@@ -259,10 +261,11 @@ async function copyInvite(): Promise<void> {
   if (!invite.value) return
   copying.value = true
   try {
-    await navigator.clipboard.writeText(invite.value)
-    toast.success('邀请码已复制')
-  } catch {
-    toast.error('复制失败，请手动选择文本')
+    if (await copyText(invite.value)) {
+      toast.success('邀请码已复制')
+    } else {
+      toast.error('复制失败，请手动选择文本')
+    }
   } finally {
     copying.value = false
   }

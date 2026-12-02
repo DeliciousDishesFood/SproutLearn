@@ -14,6 +14,7 @@ import type {
 } from '@/api/types'
 import { toast } from '@/composables/useToast'
 import { uiStore } from '@/stores/ui'
+import { copyText } from '@/utils/clipboard'
 import {
   dueText,
   formatDate,
@@ -175,10 +176,11 @@ async function copyQrUrl(): Promise<void> {
   if (!qr.value?.join_url || qrCopying.value) return
   qrCopying.value = true
   try {
-    await navigator.clipboard.writeText(qr.value.join_url)
-    toast.success('入班链接已复制')
-  } catch {
-    toast.error('复制失败，请手动选择链接')
+    if (await copyText(qr.value.join_url)) {
+      toast.success('入班链接已复制')
+    } else {
+      toast.error('复制失败，请手动选择链接')
+    }
   } finally {
     qrCopying.value = false
   }
@@ -209,10 +211,11 @@ async function copyInvite(): Promise<void> {
   if (!invite.value?.invite_code || copying.value) return
   copying.value = true
   try {
-    await navigator.clipboard.writeText(invite.value.invite_code)
-    toast.success('邀请码已复制')
-  } catch {
-    toast.error('复制失败，请手动选择邀请码')
+    if (await copyText(invite.value.invite_code)) {
+      toast.success('邀请码已复制')
+    } else {
+      toast.error('复制失败，请手动选择邀请码')
+    }
   } finally {
     copying.value = false
   }

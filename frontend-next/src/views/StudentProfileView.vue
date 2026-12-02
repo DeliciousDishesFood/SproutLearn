@@ -5,6 +5,7 @@ import { authApi, bindingApi, classesApi } from '@/api'
 import type { AuthUser, MyClassItem, QqBindCode } from '@/api/types'
 import { session } from '@/lib/session'
 import { pad } from '@/lib/format'
+import { copyText } from '@/utils/clipboard'
 import { toast } from '@/composables/useToast'
 
 const loading = ref(true)
@@ -134,14 +135,14 @@ async function generateCode(): Promise<void> {
 
 async function copyCode(): Promise<void> {
   if (!qqCode.value) return
-  try {
-    await navigator.clipboard.writeText(qqCode.value.code)
+  if (await copyText(qqCode.value.code)) {
+    toast.success('已复制')
     copied.value = true
     if (copiedTimer !== null) window.clearTimeout(copiedTimer)
     copiedTimer = window.setTimeout(() => {
       copied.value = false
     }, 2000)
-  } catch {
+  } else {
     toast.error('复制失败，请手动选择绑定码')
   }
 }

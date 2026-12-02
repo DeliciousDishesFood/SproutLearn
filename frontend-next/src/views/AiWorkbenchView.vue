@@ -9,6 +9,7 @@ import { aiDraftsApi, aiKeysApi, buildConnectPrompt, classesApi, fetchMcpTools }
 import type { AiKey, AiKeyLog, AiTool, ClassListItem } from '@/api/types'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { toast } from '@/composables/useToast'
+import { copyText as writeClipboard } from '@/utils/clipboard'
 
 type GrantLevel = 'none' | 'read' | 'draft'
 
@@ -263,25 +264,9 @@ async function submitCreate(): Promise<void> {
 }
 
 async function copyText(value: string, label: string): Promise<void> {
-  try {
-    // 局域网 http 不是安全上下文，navigator.clipboard 直接不可用，必须留退路。
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(value)
-    } else {
-      const area = document.createElement('textarea')
-      area.value = value
-      area.setAttribute('readonly', '')
-      area.style.position = 'fixed'
-      area.style.top = '-1000px'
-      area.style.opacity = '0'
-      document.body.appendChild(area)
-      area.select()
-      const copied = document.execCommand('copy')
-      document.body.removeChild(area)
-      if (!copied) throw new Error('execCommand copy failed')
-    }
+  if (await writeClipboard(value)) {
     toast.success(`${label}已复制`)
-  } catch {
+  } else {
     toast.error('复制失败，请手动选择文本')
   }
 }
