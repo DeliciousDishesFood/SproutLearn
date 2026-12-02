@@ -277,7 +277,7 @@ onMounted(() => {
         </form>
 
         <p class="form-foot">
-          账号由老师创建。忘记密码请联系老师重置，或在绑定邮箱后自助找回。
+          账号由老师创建。<RouterLink to="/forgot-password">忘记密码？</RouterLink>也可联系老师重置。
         </p>
 
         <p class="form-register">
@@ -758,6 +758,14 @@ onMounted(() => {
   color: var(--color-ink-3);
 }
 
+.form-foot a {
+  margin: 0 4px;
+  font-weight: 600;
+  color: var(--color-lime-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .form-foot span {
   display: block;
   margin-top: 4px;
@@ -868,7 +876,8 @@ onMounted(() => {
   }
 
   .form-foot {
-    display: none;
+    margin-top: 16px;
+    text-align: center;
   }
 }
 </style>

@@ -22,6 +22,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '登录', public: true, guestOnly: true, bare: true },
   },
   {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: () => import('@/views/ForgotPasswordView.vue'),
+    meta: { title: '找回密码', public: true, guestOnly: true, bare: true },
+  },
+  {
     path: '/register/teacher',
     name: 'register-teacher',
     component: () => import('@/views/RegisterView.vue'),
