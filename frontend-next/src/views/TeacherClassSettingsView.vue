@@ -88,7 +88,8 @@ const botDraftChanged = computed(() => {
     current.allow_query_assignments !== draft.allow_query_assignments ||
     current.allow_query_scores !== draft.allow_query_scores ||
     current.bot_chat_enabled !== draft.bot_chat_enabled ||
-    current.bot_chat_mode !== draft.bot_chat_mode
+    current.bot_chat_mode !== draft.bot_chat_mode ||
+    current.bot_chat_max_chars !== draft.bot_chat_max_chars
   )
 })
 
@@ -166,8 +167,24 @@ function setChatMode(value: string | number): void {
   }
 }
 
+/** 空值或非数字回落到默认 1200；数值越界钳制到 100–2000。 */
+function clampChatChars(): void {
+  const draft = botDraft.value
+  if (!draft) return
+  const raw = draft.bot_chat_max_chars
+  const value = Number(raw)
+  const empty = String(raw ?? '').trim() === ''
+  const next = empty || !Number.isFinite(value) ? 1200 : Math.min(2000, Math.max(100, Math.round(value)))
+  if (next !== raw) {
+    draft.bot_chat_max_chars = next
+    toast.warning(`单条回复字数需在 100–2000 之间，已调整为 ${next}`)
+  }
+}
+
 async function saveBot(): Promise<void> {
-  if (!bot.value || !botDraft.value || botSaving.value || !botDraftChanged.value) return
+  if (!bot.value || !botDraft.value || botSaving.value) return
+  clampChatChars()
+  if (!botDraftChanged.value) return
   botSaving.value = true
   botSaveError.value = ''
   try {
@@ -569,6 +586,25 @@ onMounted(async () => {
             </label>
           </div>
 
+          <div class="bot-limit">
+            <span class="bot-toggle__text">
+              <b>单条回复字数上限</b>
+              <small>群内回答最多输出多少字，越大越完整、响应越慢；服务器上限 2000</small>
+            </span>
+            <input
+              v-model.number="botDraft.bot_chat_max_chars"
+              class="bot-limit__input"
+              type="number"
+              min="100"
+              max="2000"
+              step="100"
+              inputmode="numeric"
+              :disabled="archived || !botDraft.bot_chat_enabled"
+              aria-label="单条回复字数上限"
+              @blur="clampChatChars"
+            />
+          </div>
+
           <div class="bot-chat">
             <AppSelect
               :model-value="botDraft.bot_chat_mode"
@@ -937,6 +973,43 @@ onMounted(async () => {
 
 .bot-toggle .switch {
   margin-left: 4px;
+}
+
+.bot-limit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 640px;
+  margin-top: 12px;
+  border-radius: 11px;
+  padding: 9px 11px;
+  background: rgba(19, 26, 21, 0.028);
+}
+
+.bot-limit__input {
+  width: 92px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  padding: 0 10px;
+  background: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+  text-align: right;
+}
+
+.bot-limit__input:focus {
+  border-color: var(--color-lime-deep);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(154, 230, 0, 0.18);
+}
+
+.bot-limit__input:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .bot-chat {
