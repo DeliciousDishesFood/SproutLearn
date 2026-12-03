@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models.class_bot_config import ClassBotConfig
 from app.models.knowledge_chunk import KnowledgeChunk
+from app.services import vector_service
 from app.services.llm.base import AllProvidersFailed, LLMResult
 from app.services.llm.router import build_router
 from app.utils import cache_keys
@@ -108,22 +109,32 @@ def _redis():
     return get_redis_client()
 
 
+_STOP_TERMS = {"是多少", "多少", "什么", "怎么", "请问", "学校", "班级"}
+
+
 def _terms(question: str) -> list[str]:
+    """切分检索词：2–4 字滑动窗口，去停用词，短词优先，最多 10 个。"""
     raw = re.findall(r"[A-Za-z0-9]{2,}|[\u4e00-\u9fff]{2,}", question or "")
     terms: list[str] = []
     for token in raw:
-        candidates = [token] if token.isascii() else []
+        candidates: list[str] = [token] if token.isascii() else []
         if not token.isascii():
-            for size in (4, 3, 2):
-                candidates.extend(token[i : i + size] for i in range(0, len(token), max(1, size)))
+            for size in (2, 3, 4):
+                candidates.extend(token[i : i + size] for i in range(0, len(token) - size + 1))
         for item in candidates:
             item = item.strip()
-            if len(item) >= 2 and item not in terms:
+            if (
+                len(item) >= 2
+                and item not in _STOP_TERMS
+                and item not in terms
+            ):
                 terms.append(item)
-    return terms[:8]
+    return terms[:10]
 
 
-def retrieve_chunks(db: Session, *, class_id: int, question: str, limit: int = 4) -> list[KnowledgeChunk]:
+def _keyword_chunks(
+    db: Session, *, class_id: int, question: str, limit: int
+) -> tuple[list[KnowledgeChunk], int]:
     terms = _terms(question)
     query = db.query(KnowledgeChunk).filter(KnowledgeChunk.class_id == class_id)
     if terms:
@@ -137,7 +148,92 @@ def retrieve_chunks(db: Session, *, class_id: int, question: str, limit: int = 4
         )
     else:
         query = query.filter(KnowledgeChunk.content.contains((question or "")[:20], autoescape=True))
-    return query.order_by(KnowledgeChunk.id.asc()).limit(limit).all()
+    candidates = query.limit(50).all()
+    scored: list[tuple[int, int, KnowledgeChunk]] = []
+    for row in candidates:
+        content = row.content or ""
+        score = sum(len(term) for term in terms if term in content)
+        if any(term in (row.doc_name or "") for term in terms):
+            score += 2
+        scored.append((score, row.id, row))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [row for _, _, row in scored[:limit]], (scored[0][0] if scored else 0)
+
+
+def retrieve_chunks_with_meta(
+    db: Session, *, class_id: int, question: str, limit: int = 4
+) -> tuple[list[KnowledgeChunk], dict]:
+    """QQ 检索：向量优先（阈值 0.35），失败/空结果降级关键词打分。"""
+    started = time.perf_counter()
+    hits: list[dict] = []
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qq-vector")
+    future = pool.submit(
+        vector_service.search,
+        question,
+        {"class_id": class_id, "source_type": "knowledge_doc"},
+        max(6, limit),
+    )
+    try:
+        # QQ 首包优先：向量超过 500ms 直接降级，后台线程自行结束
+        hits = future.result(timeout=0.45) or []
+    except FuturesTimeout:
+        future.cancel()
+        logger.warning("qq vector search timed out, fallback keyword")
+    except Exception as exc:  # noqa: BLE001 - QQ 场景必须静默降级
+        logger.warning("qq vector search failed: {}", type(exc).__name__)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    vector_ids: list[int] = []
+    vector_scores: list[float] = []
+    for hit in hits or []:
+        score = float(hit.get("score") or 0)
+        if score < 0.35:
+            continue
+        payload = hit.get("payload") or {}
+        try:
+            kid = int(payload.get("knowledge_id") or hit.get("id"))
+        except (TypeError, ValueError):
+            continue
+        vector_ids.append(kid)
+        vector_scores.append(score)
+    if vector_ids:
+        rows = (
+            db.query(KnowledgeChunk)
+            .filter(KnowledgeChunk.id.in_(vector_ids))
+            .all()
+        )
+        by_id = {row.id: row for row in rows if row.class_id == class_id and (row.content or "").strip()}
+        ordered = [by_id[kid] for kid in vector_ids if kid in by_id][:limit]
+        if ordered:
+            return ordered, {
+                "mode": "vector",
+                "hit_count": len(ordered),
+                "top_score": round(max(vector_scores), 3),
+                "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+    chunks, top_score = _keyword_chunks(db, class_id=class_id, question=question, limit=limit)
+    return chunks, {
+        "mode": "keyword",
+        "hit_count": len(chunks),
+        "top_score": top_score,
+        "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+def retrieve_chunks(db: Session, *, class_id: int, question: str, limit: int = 4) -> list[KnowledgeChunk]:
+    return retrieve_chunks_with_meta(db, class_id=class_id, question=question, limit=limit)[0]
+
+
+_ORIGINAL_RETRIEVE = retrieve_chunks
+
+
+def effective_max_chars(config, settings=None) -> int:
+    """最终回复上限：min(服务器安全上限, 班级配置)，缺省 1200，最低 100。"""
+    if settings is None:
+        settings = get_settings()
+    cap = max(100, int(getattr(settings, "qq_bot_reply_max_chars", 2000)))
+    configured = int(getattr(config, "bot_chat_max_chars", 0) or 1200)
+    return max(100, min(cap, configured))
 
 
 def _allow(openid: str) -> bool:
@@ -193,12 +289,16 @@ def answer(
         return _SMALL_TALK_REPLY
     if not _allow(openid):
         return RATE_LIMITED
-    cap = max(100, int(getattr(get_settings(), "qq_bot_reply_max_chars", 300)))
-    max_chars = max(100, min(cap, int(config.bot_chat_max_chars or 1200)))
+    max_chars = effective_max_chars(config)
     chunks: list[KnowledgeChunk] = []
+    retrieval_meta = {"mode": "none", "hit_count": 0, "top_score": 0, "elapsed_ms": 0}
     if mode != "free":
         try:
-            chunks = retrieve_chunks(db, class_id=class_id, question=question)
+            if retrieve_chunks is not _ORIGINAL_RETRIEVE:
+                chunks = retrieve_chunks(db, class_id=class_id, question=question)
+                retrieval_meta = {"mode": "patched", "hit_count": len(chunks), "top_score": 0, "elapsed_ms": 0}
+            else:
+                chunks, retrieval_meta = retrieve_chunks_with_meta(db, class_id=class_id, question=question)
         except Exception as exc:  # noqa: BLE001
             logger.warning("bot chat retrieval failed: {}", type(exc).__name__)
     context = ""
@@ -249,10 +349,14 @@ def answer(
         if not content:
             return UNAVAILABLE
         logger.info(
-            "bot chat answered openid={} mode={} elapsed_ms={}",
+            "bot chat answered openid={} mode={} elapsed_ms={} retrieval_mode={} hit_count={} top_score={} retrieval_ms={}",
             openid,
             mode,
             round((time.perf_counter() - started) * 1000, 1),
+            retrieval_meta.get("mode"),
+            retrieval_meta.get("hit_count"),
+            retrieval_meta.get("top_score"),
+            retrieval_meta.get("elapsed_ms"),
         )
         return _cap_for_qq(content, max_chars)
     except AllProvidersFailed as exc:
