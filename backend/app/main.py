@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import get_settings
 from app.exceptions import AppException, ErrorCode
 from app.logging_config import setup_logging
+from app.mcp.main import app as mcp_app
 from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.request_log import RequestLogMiddleware
 from app.routers import ai_drafts, ai_keys, assistant, attempts, auth, banks, binding, bot, classes, enrollments, health, help, knowledge, notifications, papers, public_mcp, questions, report, workbench
@@ -84,6 +85,9 @@ def create_app() -> FastAPI:
     application.add_api_route(
         "/api/v1/health", health.health, methods=["GET"], include_in_schema=False
     )
+
+    # MCP 网关挂载在同一进程，避免在生产额外占用一个服务槽位。
+    application.mount("/mcp-gateway", mcp_app)
 
     connect_md = Path(__file__).resolve().parent / "mcp" / "static" / "connect.md"
 
