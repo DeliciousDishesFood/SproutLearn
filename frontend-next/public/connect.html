@@ -158,7 +158,7 @@
       <h2 id="endpoint">服务地址</h2>
       <p>HTTP JSON-RPC 2.0，一次请求一次响应。</p>
       <div class="card"><dl>
-        <dt>MCP Endpoint</dt><dd id="mcp-url">http://&lt;host&gt;:8080/mcp</dd>
+        <dt>MCP Endpoint</dt><dd id="mcp-url">https://sproutlearn.shiora.cc/mcp</dd>
         <dt>认证头</dt><dd>X-API-Key: sk_sl_…</dd>
         <dt>面向 Agent 的文档</dt><dd><a id="md-url" href="#">http://&lt;host&gt;:8080/connect.md</a></dd>
       </dl></div>
@@ -211,7 +211,7 @@
     <section aria-labelledby="curl">
       <h2 id="curl">curl 示例</h2>
       <p>用 <code>tools/list</code> 验证 Key 与端点连通。</p>
-      <pre><code>curl -s http://&lt;host&gt;:8080/mcp \
+      <pre><code>curl -s https://sproutlearn.shiora.cc/mcp \
   -H 'Content-Type: application/json' \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'</code></pre>
@@ -268,7 +268,7 @@
 
     <script>
 (function(){
-  var host=location.hostname||'<host>',mcp='http://'+host+':8080/mcp',md=location.origin+'/connect.md'
+  var host=location.hostname||'<host>',mcp=location.protocol==='https:'?location.origin+'/mcp':'http://'+host+':8080/mcp',md=location.origin+'/connect.md'
   document.getElementById('mcp-url').textContent=mcp
   ;['md-url','md-url-2'].forEach(function(id){var n=document.getElementById(id);if(!n)return;n.textContent=md;n.setAttribute('href',md)})
   var article=document.querySelector('article'),nav=document.getElementById('docs-nav'),toc=document.getElementById('toc-list');

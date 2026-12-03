@@ -22,7 +22,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 地址 | `http://<host>:8080/mcp` |
+| 地址 | `https://sproutlearn.shiora.cc/mcp` |
 | 传输 | HTTP JSON-RPC 2.0（POST，一次请求一次响应） |
 | 认证头 | `X-API-Key: sk_sl_…`（在「AI 工作台」创建） |
 | 文档 | `http://<host>:8080/connect.md`（给 Agent 读，无需 Key） |
@@ -113,7 +113,7 @@ AI 只能回答「没有接收文件的入口」——这不是故障，是设�
 {
   "mcpServers": {
     "sproutlearn": {
-      "url": "http://<host>:8080/mcp",
+      "url": "https://sproutlearn.shiora.cc/mcp",
       "headers": {
         "X-API-Key": "sk_sl_在此粘贴你的Key"
       }
@@ -132,7 +132,7 @@ AI 只能回答「没有接收文件的入口」——这不是故障，是设�
     "sproutlearn": {
       "command": "npx",
       "args": [
-        "-y", "mcp-remote", "http://<host>:8080/mcp",
+        "-y", "mcp-remote", "https://sproutlearn.shiora.cc/mcp",
         "--header", "X-API-Key:${SPROUTLEARN_API_KEY}"
       ]
     }
@@ -155,7 +155,7 @@ setx SPROUTLEARN_API_KEY "sk_sl_你的Key"
 | --- | --- |
 | Name | `sproutlearn` |
 | Type | HTTP（Streamable HTTP / JSON-RPC） |
-| URL | `http://<host>:8080/mcp` |
+| URL | `https://sproutlearn.shiora.cc/mcp` |
 | Headers | `X-API-Key` = 你在「AI 工作台」创建的 Key |
 
 保存后刷新工具列表；若客户端要求重启，重启后再执行一次 `tools/list`。
@@ -164,19 +164,19 @@ setx SPROUTLEARN_API_KEY "sk_sl_你的Key"
 
 ```bash
 # 1) initialize（参数可省略，服务端会按默认协议版本协商）
-curl -s http://<host>:8080/mcp \
+curl -s https://sproutlearn.shiora.cc/mcp \
   -H 'Content-Type: application/json' \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
 
 # 2) tools/list
-curl -s http://<host>:8080/mcp \
+curl -s https://sproutlearn.shiora.cc/mcp \
   -H 'Content-Type: application/json' \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 
 # 3) tools/call
-curl -s http://<host>:8080/mcp \
+curl -s https://sproutlearn.shiora.cc/mcp \
   -H 'Content-Type: application/json' \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"study_overview","arguments":{"class_id":95}}}'

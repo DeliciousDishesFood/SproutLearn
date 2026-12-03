@@ -72,12 +72,16 @@ export function buildConnectPrompt(hostname: string, port = 8080): string {
     typeof window !== 'undefined'
       ? `${window.location.origin}/connect.md`
       : `http://${hostname}:${port}/connect.md`
+  const mcpUrl =
+    typeof window !== 'undefined' && window.location.protocol === 'https:'
+      ? `${window.location.origin}/mcp`
+      : `http://${hostname}:${port}/mcp`
   return [
     '你是接入「青芽 SproutLearn」MCP 服务的助手。请先阅读接入文档：',
     mdUrl,
     '',
     '要点：',
-    `1. MCP 端点 http://${hostname}:${port}/mcp，传输 HTTP JSON-RPC 2.0`,
+    `1. MCP 端点 ${mcpUrl}，传输 HTTP JSON-RPC 2.0`,
     '2. 认证请求头：X-API-Key: <在此粘贴你的 Key>',
     '3. 先调用 initialize，再 tools/list 获取可用工具，然后按用户问题选择工具',
     '4. 先调用 my_classes 拿到真实 class_id，再做任何班级操作；文档和示例里的数字都只是样例，禁止直接使用',

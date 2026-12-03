@@ -74,8 +74,16 @@ const promptCopied = ref(false)
 const host = computed(() =>
   typeof window === 'undefined' ? 'localhost' : window.location.hostname,
 )
-const connectDocUrl = computed(() => `http://${host.value}:8080/connect.html`)
-const mcpUrl = computed(() => `http://${host.value}:8080/mcp`)
+const connectDocUrl = computed(() =>
+  window.location.protocol === 'https:'
+    ? `${window.location.origin}/connect`
+    : `http://${host.value}:8080/connect.html`,
+)
+const mcpUrl = computed(() =>
+  window.location.protocol === 'https:'
+    ? `${window.location.origin}/mcp`
+    : `http://${host.value}:8080/mcp`,
+)
 
 const activeKeys = computed(() => keys.value.filter((item) => isActive(item)))
 const keyOptions = computed(() =>
