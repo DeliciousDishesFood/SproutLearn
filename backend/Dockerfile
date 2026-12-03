@@ -20,6 +20,7 @@ RUN python -m pip install --upgrade pip setuptools wheel \
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY content ./content
 
 RUN mkdir -p /data/uploads
 
