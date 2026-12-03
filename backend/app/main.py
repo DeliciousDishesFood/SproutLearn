@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.encoders import jsonable_encoder
 from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -83,6 +84,12 @@ def create_app() -> FastAPI:
     application.add_api_route(
         "/api/v1/health", health.health, methods=["GET"], include_in_schema=False
     )
+
+    connect_md = Path(__file__).resolve().parent / "mcp" / "static" / "connect.md"
+
+    @application.get("/connect.md", response_class=PlainTextResponse, include_in_schema=False)
+    def connect_md_file() -> str:
+        return connect_md.read_text(encoding="utf-8")
 
     _register_exception_handlers(application)
     logger.info("应用启动 {}", settings.summary())
