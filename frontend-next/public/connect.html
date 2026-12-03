@@ -268,7 +268,7 @@
 
     <script>
 (function(){
-  var host=location.hostname||'<host>',mcp='http://'+host+':8080/mcp',md='http://'+host+':8080/connect.md'
+  var host=location.hostname||'<host>',mcp='http://'+host+':8080/mcp',md=location.origin+'/connect.md'
   document.getElementById('mcp-url').textContent=mcp
   ;['md-url','md-url-2'].forEach(function(id){var n=document.getElementById(id);if(!n)return;n.textContent=md;n.setAttribute('href',md)})
   var article=document.querySelector('article'),nav=document.getElementById('docs-nav'),toc=document.getElementById('toc-list');

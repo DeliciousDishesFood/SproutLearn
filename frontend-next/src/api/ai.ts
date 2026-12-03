@@ -68,9 +68,13 @@ export const CONNECT_DOC_URL = '/connect.html'
 
 /** 与 MCP 网关的 connect.html 同源模板；提示词里只有占位符，不含真实 Key。 */
 export function buildConnectPrompt(hostname: string, port = 8080): string {
+  const mdUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/connect.md`
+      : `http://${hostname}:${port}/connect.md`
   return [
     '你是接入「青芽 SproutLearn」MCP 服务的助手。请先阅读接入文档：',
-    `http://${hostname}:${port}/connect.md`,
+    mdUrl,
     '',
     '要点：',
     `1. MCP 端点 http://${hostname}:${port}/mcp，传输 HTTP JSON-RPC 2.0`,
