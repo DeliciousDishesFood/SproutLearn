@@ -4,256 +4,350 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>青芽 SproutLearn · MCP 接入</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%239ae600'/%3E%3C/svg%3E" />
     <meta name="description" content="青芽 SproutLearn 的 MCP 接入说明：教师创建 Key 后，外部 AI 可以只读班级数据，或生成待确认草稿。" />
     <style>
-      :root {
-        --ink: #131a15;
-        --ink-2: #3c4a40;
-        --ink-3: #7c8a80;
-        --line: #dfe7de;
-        --lime: #9ae600;
-        --lime-wash: #f1fadf;
-        --lime-deep: #5c8500;
-        --paper: #fbfdf8;
-        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-      }
-      * { box-sizing: border-box; }
-      html { -webkit-text-size-adjust: 100%; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        background:
-          radial-gradient(900px 520px at 8% -8%, rgba(154, 230, 0, 0.18), transparent 62%),
-          radial-gradient(800px 480px at 96% 12%, rgba(120, 200, 255, 0.12), transparent 60%),
-          var(--paper);
-        color: var(--ink);
-        font-family: var(--sans);
-        line-height: 1.7;
-      }
-      a { color: var(--lime-deep); text-decoration: underline; text-underline-offset: 2px; }
-      code {
-        font-family: var(--mono);
-        font-size: 0.88em;
-        border-radius: 5px;
-        padding: 1px 5px;
-        background: rgba(19, 26, 21, 0.06);
-      }
-      .wrap { width: min(920px, 100%); margin: 0 auto; padding: 40px 22px 72px; }
-      .brand { display: flex; align-items: center; gap: 10px; }
-      .brand__mark {
-        display: grid; place-items: center;
-        width: 38px; height: 38px;
-        border-radius: 12px;
-        background: var(--ink);
-        color: var(--lime);
-        font-size: 18px;
-      }
-      .brand__name { font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
-      .brand__sub { font-size: 10px; letter-spacing: 0.18em; color: var(--ink-3); }
-      .hero { margin-top: 46px; }
-      .eyebrow {
-        margin: 0;
-        font-family: var(--mono);
-        font-size: 11px;
-        letter-spacing: 0.14em;
-        color: var(--lime-deep);
-        text-transform: uppercase;
-      }
-      h1 {
-        margin: 12px 0 0;
-        font-size: clamp(30px, 5vw, 46px);
-        line-height: 1.12;
-        letter-spacing: -0.045em;
-        font-weight: 650;
-      }
-      .lead { max-width: 680px; margin: 16px 0 0; font-size: 15px; color: var(--ink-2); }
-      .keypath {
-        display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-        margin-top: 24px;
-        border-radius: 14px;
-        padding: 14px 16px;
-        background: var(--lime-wash);
-        box-shadow: inset 0 0 0 1px rgba(92, 133, 0, 0.18);
-        font-size: 13px;
-      }
-      .keypath strong { font-weight: 650; }
-      .keypath__steps { color: var(--ink-2); }
-      .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
-      .card {
-        border-radius: 20px;
-        padding: 22px;
-        background: rgba(255, 255, 255, 0.72);
-        box-shadow:
-          inset 0 0 0 1px rgba(255, 255, 255, 0.9),
-          inset 0 0 0 1px var(--line);
-      }
-      .card h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
-      .card p { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
-      .card dl { margin: 14px 0 0; }
-      .card dt { margin-top: 10px; font-size: 10px; letter-spacing: 0.12em; color: var(--ink-3); text-transform: uppercase; }
-      .card dd { margin: 3px 0 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
-      .section { margin-top: 34px; }
-      .section h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.03em; }
-      .section > p { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
-      table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12.5px; }
-      th, td { border-bottom: 1px solid var(--line); padding: 10px 10px; text-align: left; vertical-align: top; }
-      th { font-size: 10.5px; letter-spacing: 0.1em; color: var(--ink-3); text-transform: uppercase; font-weight: 600; }
-      td code { background: transparent; padding: 0; font-size: 12px; }
-      .tone { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 10.5px; font-weight: 600; }
-      .tone--read { background: var(--lime-wash); color: var(--lime-deep); }
-      .tone--draft { background: #fff4e5; color: #9a5b00; }
-      ol.steps { margin: 14px 0 0; padding-left: 1.4em; font-size: 13px; color: var(--ink-2); }
-      ol.steps li { margin: 8px 0; }
-      pre {
-        margin: 14px 0 0;
-        overflow-x: auto;
-        border-radius: 14px;
-        padding: 16px 18px;
-        background: #17201a;
-        color: #e8f4ea;
-        font-family: var(--mono);
-        font-size: 11.5px;
-        line-height: 1.75;
-      }
-      pre code { background: transparent; padding: 0; color: inherit; }
-      .callout {
-        margin-top: 22px;
-        border-left: 3px solid var(--lime);
-        border-radius: 0 12px 12px 0;
-        padding: 12px 16px;
-        background: rgba(154, 230, 0, 0.09);
-        font-size: 12.5px;
-        color: var(--ink-2);
-      }
-      footer { margin-top: 44px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 11.5px; color: var(--ink-3); }
-      @media (max-width: 720px) {
-        .wrap { padding: 28px 16px 56px; }
-        .cards { grid-template-columns: 1fr; }
-        .hero { margin-top: 32px; }
-        .section { margin-top: 28px; }
-      }
+      :root{--ink:#131a15;--ink-2:#3c4a40;--ink-3:#7c8a80;--line:#dfe7de;--lime:#9ae600;--lime-wash:#f1fadf;--lime-deep:#5c8500;--paper:#fbfdf8;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;--bar:64px}
+      *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+      body{margin:0;min-height:100vh;background:radial-gradient(900px 520px at 8% -8%,#9ae6002e,transparent 62%),radial-gradient(800px 480px at 96% 12%,#78c8ff1f,transparent 60%),var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.7}
+      a{color:var(--lime-deep);text-decoration:underline;text-underline-offset:2px}
+      a:focus-visible,summary:focus-visible,button:focus-visible{outline:2px solid var(--lime-deep);outline-offset:3px;border-radius:4px}
+      code{font-family:var(--mono);font-size:.88em;border-radius:5px;padding:1px 5px;background:#131a150f}
+      article [id]{scroll-margin-top:calc(var(--bar) + 20px)}
+      .topbar{position:sticky;top:0;z-index:70;border-bottom:1px solid var(--line);background:#fbfdf8eb;backdrop-filter:blur(18px) saturate(1.05);-webkit-backdrop-filter:blur(18px) saturate(1.05)}
+      .topbar__inner{display:flex;align-items:center;gap:14px;width:min(1440px,100%);height:var(--bar);margin:0 auto;padding:0 28px}
+      .menu-btn{display:none;align-items:center;gap:6px;height:34px;border:1px solid var(--line);border-radius:999px;padding:0 11px;background:#ffffffb3;color:var(--ink-2);font:inherit;font-size:11px;font-weight:600;white-space:nowrap}
+      .menu-btn svg{flex:none}.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink)}
+      .brand__mark{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;background:var(--ink);color:var(--lime);font-size:15px}
+      .brand__name{font-size:14px;font-weight:650;letter-spacing:-.02em;white-space:nowrap}
+      .brand__name em{font-style:normal;font-size:9px;letter-spacing:.16em;color:var(--ink-3)}
+      .topnav{display:flex;align-items:center;gap:4px;margin-left:auto}
+      .topnav a{border-radius:999px;padding:6px 10px;font-size:11.5px;font-weight:600;color:var(--ink-2);text-decoration:none;white-space:nowrap}
+      .topnav a[aria-current="page"]{background:var(--ink);color:#f2f8f3}
+      .shell{display:grid;grid-template-columns:240px minmax(0,1fr) 200px;align-items:start;gap:40px;width:min(1440px,100%);margin:0 auto;padding:30px 28px 76px}
+      .sidebar{position:sticky;top:calc(var(--bar) + 24px);max-height:calc(100vh - var(--bar) - 44px);overflow-y:auto;scrollbar-width:thin}
+      .sidebar__eyebrow{margin:0 8px 10px;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;color:var(--ink-3)}
+      .side-group{border-bottom:1px solid var(--line);padding:6px 0}.side-group:last-child{border-bottom:0}
+      .side-group summary{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:8px;padding:7px 8px;list-style:none;cursor:pointer;font-size:10.5px;font-weight:650;letter-spacing:.12em;color:var(--ink-3);text-transform:uppercase}
+      .side-group summary::-webkit-details-marker{display:none}
+      .side-group summary::after{content:"";width:6px;height:6px;margin-right:3px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
+      .side-group:not([open]) summary::after{transform:rotate(-45deg)}
+      .side-links{margin:4px 0 0;padding:0;list-style:none}
+      .side-links a{position:relative;display:block;border-radius:8px;padding:5px 10px 5px 14px;font-size:12.5px;line-height:1.55;color:var(--ink-2);text-decoration:none}
+      .side-links a::before{content:"";position:absolute;left:3px;top:50%;width:2px;height:0;border-radius:2px;background:var(--lime-deep);transform:translateY(-50%)}
+      .side-links a:hover{background:#131a150a}.side-links a[aria-current="true"]{background:#9ae6001a;color:var(--ink);font-weight:650}.side-links a[aria-current="true"]::before{height:16px}
+      .side-links .is-sub{padding-left:24px;font-size:12px;color:var(--ink-3)}
+      .doc{width:100%;max-width:760px;min-width:0;justify-self:center}article{font-size:14px}
+      .eyebrow{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--lime-deep);text-transform:uppercase}
+      h1{margin:10px 0 0;font-size:clamp(29px,4vw,40px);line-height:1.14;letter-spacing:-.045em;font-weight:650}
+      .lead{max-width:680px;margin:14px 0 0;font-size:14.5px;color:var(--ink-2)}
+      article section{margin-top:44px}article h2{margin:0;font-size:21px;line-height:1.3;letter-spacing:-.03em;font-weight:650}
+      article h3{margin:26px 0 0;font-size:15px;letter-spacing:-.02em;font-weight:650}
+      article section>p{margin:9px 0 0;font-size:12.8px;color:var(--ink-3)}.strong{font-size:13px;color:var(--ink-2)}
+      .keypath{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;border-radius:14px;padding:13px 15px;background:var(--lime-wash);box-shadow:inset 0 0 0 1px #5c85002e;font-size:13px}
+      .keypath__steps{color:var(--ink-2)}
+      .card{margin-top:16px;border-radius:18px;padding:18px 20px;background:#ffffffbd;box-shadow:inset 0 0 0 1px #ffffffe6,inset 0 0 0 1px var(--line)}
+      .card p{margin:6px 0 0;font-size:12px;color:var(--ink-2)}.card dl{margin:12px 0 0}
+      .card dt{margin-top:9px;font-size:9.5px;letter-spacing:.12em;color:var(--ink-3);text-transform:uppercase}
+      .card dd{margin:2px 0 0;font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere}
+      .table-wrap{margin-top:12px;overflow-x:auto;scrollbar-width:thin}table{width:100%;min-width:560px;border-collapse:collapse;font-size:12.5px}
+      th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+      th{font-size:10px;letter-spacing:.1em;color:var(--ink-3);text-transform:uppercase;font-weight:600}td code{background:transparent;padding:0;font-size:11.5px}
+      .tone{display:inline-block;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;background:var(--lime-wash);color:var(--lime-deep)}
+      .tone--draft{background:#fff4e5;color:#9a5b00}
+      ol.steps,ul.steps{margin:12px 0 0;padding-left:1.4em;font-size:13px;color:var(--ink-2)}ol.steps li,ul.steps li{margin:7px 0}
+      pre{margin:12px 0 0;overflow-x:auto;border-radius:14px;padding:15px 17px;background:#17201a;color:#e8f4ea;font-family:var(--mono);font-size:11.5px;line-height:1.75}
+      pre code{background:transparent;padding:0;color:inherit}
+      .callout{margin-top:18px;border-left:3px solid var(--lime);border-radius:0 12px 12px 0;padding:11px 15px;background:#9ae60017;font-size:12.5px;color:var(--ink-2)}
+      .faq h3{margin-top:22px}.faq p{margin:5px 0 0;font-size:12.8px;color:var(--ink-3)}
+      footer{margin-top:48px;border-top:1px solid var(--line);padding-top:16px;font-size:11.5px;color:var(--ink-3)}
+      .toc{position:sticky;top:calc(var(--bar) + 24px);max-height:calc(100vh - 120px);overflow-y:auto;scrollbar-width:thin;padding-left:16px;border-left:1px solid var(--line)}
+      .toc__title{margin:0 0 8px;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--ink-3);text-transform:uppercase}
+      .toc__list{margin:0;padding:0;list-style:none}
+      .toc__list a{position:relative;display:block;border-radius:6px;padding:5px 8px 5px 10px;font-size:12px;line-height:1.5;color:var(--ink-3);text-decoration:none}
+      .toc__list a::before{content:"";position:absolute;left:0;top:50%;width:2px;height:0;border-radius:2px;background:var(--lime-deep);transform:translateY(-50%)}
+      .toc__list a:hover{color:var(--ink-2);background:#131a1509}.toc__list a[aria-current="true"]{color:var(--ink);font-weight:600}.toc__list a[aria-current="true"]::before{height:15px}
+      .toc__list .toc--h3 a{padding-left:20px;font-size:11.5px}.toc__list .toc--h3 a::before{left:10px}
+      .scrim{position:fixed;inset:0;z-index:65;border:0;padding:0;background:#131a1561}.scrim[hidden]{display:none}
+      @media(max-width:1279px){.shell{grid-template-columns:240px minmax(0,1fr)}.toc{display:none}}
+      @media(max-width:1023px){.menu-btn{display:inline-flex}.shell{display:block;padding:24px 20px 64px}
+        .sidebar{position:fixed;top:var(--bar);bottom:0;left:0;z-index:66;width:min(320px,86vw);max-height:none;padding:18px 16px 40px;border-right:1px solid var(--line);background:var(--paper);box-shadow:14px 0 40px -24px #131a1573;visibility:hidden;transform:translateX(-102%);transition:transform .22s,visibility .22s}
+        .sidebar.is-open{visibility:visible;transform:none}.doc{max-width:760px;margin:0 auto}}
+      @media(max-width:720px){.topbar__inner{padding:0 14px;gap:8px}.brand__name{font-size:12.5px}.topnav{gap:2px}.topnav a{padding:5px 7px;font-size:10.5px}
+        article section{margin-top:36px}table{min-width:520px}}
+      @media(max-width:430px){.brand__word{display:none}.menu-btn{padding:0 9px}}
+      @media(max-width:374px){.menu-btn span{display:none}}
+      @media(prefers-reduced-motion:reduce){.sidebar,.side-links a,.side-links a::before,.toc__list a::before{transition:none}}
+      @media print{.topbar,.sidebar,.toc,.scrim,.menu-btn{display:none!important}.shell{display:block;padding:0}.doc{max-width:none}}
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <header class="brand">
-        <span class="brand__mark" aria-hidden="true">芽</span>
-        <span>
-          <span class="brand__name">青芽 SproutLearn</span><br />
-          <span class="brand__sub">MCP CONNECT</span>
-        </span>
-      </header>
+    <header class="topbar">
+<div class="topbar__inner">
+  <button class="menu-btn" type="button" aria-controls="docs-nav" aria-expanded="false" aria-label="打开文档目录">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    <span>目录</span>
+  </button>
+  <a class="brand" href="#overview" data-anchor="overview" aria-label="青芽 SproutLearn MCP 接入">
+    <span class="brand__mark" aria-hidden="true">芽</span>
+    <span class="brand__name">青芽 <span class="brand__word">SproutLearn</span> <em>· MCP</em></span>
+  </a>
+  <nav class="topnav" aria-label="站点导航">
+    <a href="#overview" data-anchor="overview" aria-current="page">接入指南</a>
+    <a href="/teacher/docs">平台指南</a>
+    <a href="/">返回平台</a>
+  </nav>
+</div>
+    </header>
 
-      <main>
-        <section class="hero">
-          <p class="eyebrow">Model Context Protocol · 教师授权</p>
-          <h1>青芽 SproutLearn · MCP 接入</h1>
-          <p class="lead">
-            教师授权后，外部 AI 可以读取指定班级的学习数据，或在教师确认后创建草稿。
-            所有写操作都必须由教师回到平台确认，Key 本身不能直接改数据。
-          </p>
-          <p class="keypath">
-            <strong>获取 Key</strong>
-            <span class="keypath__steps">登录平台 →「AI 工作台」→ 创建 Key；明文只显示一次</span>
-          </p>
-        </section>
+    <div class="shell">
+<aside class="sidebar" id="docs-nav">
+  <p class="sidebar__eyebrow">MCP CONNECT · 目录</p>
+  <nav aria-label="文档目录">
+    <details class="side-group" data-group="start" open>
+      <summary>开始使用</summary>
+      <ul class="side-links">
+        <li><a href="#overview" data-anchor="overview">这是什么</a></li>
+        <li><a href="#get-key" data-anchor="get-key">获取 Key</a></li>
+        <li><a href="#endpoint" data-anchor="endpoint">服务地址</a></li>
+        <li><a href="#flow" data-anchor="flow">调用顺序</a></li>
+      </ul>
+    </details>
+    <details class="side-group" data-group="tools" open>
+      <summary>工具参考</summary>
+      <ul class="side-links">
+        <li><a href="#tools" data-anchor="tools">工具清单</a></li>
+        <li><a class="is-sub" href="#tools-read" data-anchor="tools-read">只读工具</a></li>
+        <li><a class="is-sub" href="#tools-draft" data-anchor="tools-draft">草稿工具</a></li>
+      </ul>
+    </details>
+    <details class="side-group" data-group="practice" open>
+      <summary>接入实操</summary>
+      <ul class="side-links">
+        <li><a href="#quickstart" data-anchor="quickstart">三步接入</a></li>
+        <li><a href="#curl" data-anchor="curl">curl 示例</a></li>
+        <li><a href="#clients" data-anchor="clients">客户端配置</a></li>
+      </ul>
+    </details>
+    <details class="side-group" data-group="safety" open>
+      <summary>安全与边界</summary>
+      <ul class="side-links">
+        <li><a href="#permissions" data-anchor="permissions">权限边界</a></li>
+        <li><a href="#revoke" data-anchor="revoke">吊销与轮换</a></li>
+        <li><a href="#faq" data-anchor="faq">常见问题</a></li>
+      </ul>
+    </details>
+  </nav>
+</aside>
 
-        <div class="cards">
-          <section class="card">
-            <h2>服务地址</h2>
-            <p>HTTP JSON-RPC 2.0，一次请求一次响应。</p>
-            <dl>
-              <dt>MCP Endpoint</dt>
-              <dd id="mcp-url">http://&lt;host&gt;:8080/mcp</dd>
-              <dt>认证头</dt>
-              <dd>X-API-Key: sk_sl_…</dd>
-              <dt>面向 Agent 的文档</dt>
-              <dd><a id="md-url" href="#">http://&lt;host&gt;:8080/connect.md</a></dd>
-            </dl>
-          </section>
+<main class="doc">
+  <article>
+    <section aria-labelledby="overview">
+      <p class="eyebrow">Model Context Protocol · 教师授权</p>
+      <h1 id="overview">青芽 SproutLearn · MCP 接入</h1>
+      <p class="lead">教师授权后，外部 AI 可以读取指定班级的学习数据，或在教师确认后创建草稿。所有写操作都必须由教师回到平台确认，Key 本身不能直接改数据。</p>
+    </section>
 
-          <section class="card">
-            <h2>调用顺序</h2>
-            <p>固定三步，每一步都带同一个 Key。</p>
-            <dl>
-              <dt>1 / 协商</dt>
-              <dd>initialize</dd>
-              <dt>2 / 发现</dt>
-              <dd>tools/list</dd>
-              <dt>3 / 调用</dt>
-              <dd>tools/call</dd>
-            </dl>
-          </section>
-        </div>
+    <section aria-labelledby="get-key">
+      <h2 id="get-key">获取 Key</h2>
+      <p class="keypath"><strong>获取 Key</strong><span class="keypath__steps">登录平台 →「AI 工作台」→ 创建 Key；明文只显示一次</span></p>
+      <p>创建时勾选允许访问的班级；需要起草题目或试卷时，再选择「只读 + 起草稿」。</p>
+    </section>
 
-        <section class="section">
-          <h2>工具清单</h2>
-          <p>当前共 8 个：5 个只读工具 + 3 个草稿工具。以 <code>tools/list</code> 的实时返回为准。</p>
-          <table>
-            <thead>
-              <tr><th>工具</th><th>说明</th><th>类型</th><th>主要参数</th></tr>
-            </thead>
-            <tbody>
-              <tr><td><code>study_overview</code></td><td>班级学习概览</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
-              <tr><td><code>wrong_questions</code></td><td>班级错题摘要</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
-              <tr><td><code>papers</code></td><td>班级试卷列表</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
-              <tr><td><code>scores</code></td><td>班级成绩汇总</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code></td></tr>
-              <tr><td><code>knowledge_search</code></td><td>知识库检索（向量旁路）</td><td><span class="tone tone--read">只读</span></td><td><code>class_id</code> <code>query</code> <code>top_k</code></td></tr>
-              <tr><td><code>draft_import_questions</code></td><td>提议向班级导入题目</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>questions</code></td></tr>
-              <tr><td><code>draft_create_paper</code></td><td>提议组卷</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>title</code> <code>question_ids</code> <code>due_at</code></td></tr>
-              <tr><td><code>draft_publish_paper</code></td><td>提议发布试卷</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>paper_id</code> <code>due_at</code></td></tr>
-            </tbody>
-          </table>
-        </section>
+    <section aria-labelledby="endpoint">
+      <h2 id="endpoint">服务地址</h2>
+      <p>HTTP JSON-RPC 2.0，一次请求一次响应。</p>
+      <div class="card"><dl>
+        <dt>MCP Endpoint</dt><dd id="mcp-url">http://&lt;host&gt;:8080/mcp</dd>
+        <dt>认证头</dt><dd>X-API-Key: sk_sl_…</dd>
+        <dt>面向 Agent 的文档</dt><dd><a id="md-url" href="#">http://&lt;host&gt;:8080/connect.md</a></dd>
+      </dl></div>
+    </section>
 
-        <section class="section">
-          <h2>三步接入</h2>
-          <ol class="steps">
-            <li><strong>创建 Key</strong>：教师登录平台，进入「AI 工作台」，勾选允许访问的班级；需要起草题目或试卷时选择「只读 + 起草稿」。</li>
-            <li><strong>复制提示词</strong>：把工作台给出的接入提示词中的占位符替换为刚保存的 Key；提示词本身不含 Key。</li>
-            <li><strong>粘贴给 AI</strong>：发给支持 MCP 的客户端（Claude Desktop / Cursor / Cline / 自研 Agent），先 <code>initialize</code> 再 <code>tools/list</code>，问一句「看看演示课程这周作业提交情况」验证连通。</li>
-          </ol>
-          <pre><code>curl -s http://&lt;host&gt;:8080/mcp \
+    <section aria-labelledby="flow">
+      <h2 id="flow">调用顺序</h2>
+      <p>固定三步，每一步都带同一个 Key。</p>
+      <div class="card"><dl>
+        <dt>1 / 协商</dt><dd>initialize</dd>
+        <dt>2 / 发现</dt><dd>tools/list</dd>
+        <dt>3 / 调用</dt><dd>tools/call</dd>
+      </dl></div>
+    </section>
+
+    <section aria-labelledby="tools">
+      <h2 id="tools">工具清单</h2>
+      <p>当前共 8 个：5 个只读工具 + 3 个草稿工具。以 <code>tools/list</code> 的实时返回为准。</p>
+      <h3 id="tools-read">只读工具</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>工具</th><th>说明</th><th>类型</th><th>主要参数</th></tr></thead>
+        <tbody>
+          <tr><td><code>study_overview</code></td><td>班级学习概览</td><td><span class="tone">只读</span></td><td><code>class_id</code></td></tr>
+          <tr><td><code>wrong_questions</code></td><td>班级错题摘要</td><td><span class="tone">只读</span></td><td><code>class_id</code></td></tr>
+          <tr><td><code>papers</code></td><td>班级试卷列表</td><td><span class="tone">只读</span></td><td><code>class_id</code></td></tr>
+          <tr><td><code>scores</code></td><td>班级成绩汇总</td><td><span class="tone">只读</span></td><td><code>class_id</code></td></tr>
+          <tr><td><code>knowledge_search</code></td><td>知识库检索（向量旁路）</td><td><span class="tone">只读</span></td><td><code>class_id</code> <code>query</code> <code>top_k</code></td></tr>
+        </tbody>
+      </table></div>
+      <h3 id="tools-draft">草稿工具</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>工具</th><th>说明</th><th>类型</th><th>主要参数</th></tr></thead>
+        <tbody>
+          <tr><td><code>draft_import_questions</code></td><td>提议向班级导入题目</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>questions</code></td></tr>
+          <tr><td><code>draft_create_paper</code></td><td>提议组卷</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>title</code> <code>question_ids</code> <code>due_at</code></td></tr>
+          <tr><td><code>draft_publish_paper</code></td><td>提议发布试卷</td><td><span class="tone tone--draft">草稿</span></td><td><code>class_id</code> <code>paper_id</code> <code>due_at</code></td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section aria-labelledby="quickstart">
+      <h2 id="quickstart">三步接入</h2>
+      <ol class="steps">
+        <li><strong>创建 Key</strong>：教师登录平台，进入「AI 工作台」，勾选允许访问的班级；需要起草题目或试卷时选择「只读 + 起草稿」。</li>
+        <li><strong>复制提示词</strong>：把工作台给出的接入提示词中的占位符替换为刚保存的 Key；提示词本身不含 Key。</li>
+        <li><strong>粘贴给 AI</strong>：发给支持 MCP 的客户端（Claude Desktop / Cursor / Cline / 自研 Agent），先 <code>initialize</code> 再 <code>tools/list</code>，问一句「看看演示课程这周作业提交情况」验证连通。</li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="curl">
+      <h2 id="curl">curl 示例</h2>
+      <p>用 <code>tools/list</code> 验证 Key 与端点连通。</p>
+      <pre><code>curl -s http://&lt;host&gt;:8080/mcp \
   -H 'Content-Type: application/json' \
   -H 'X-API-Key: sk_sl_在此粘贴你的Key' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'</code></pre>
-        </section>
+    </section>
 
-        <section class="section">
-          <h2>权限边界</h2>
-          <p>Key 只保存哈希；每次调用都会记录时间、工具、状态与范围快照。</p>
-          <ul class="steps">
-            <li><strong>只读</strong>：仅能读取授权班级的数据，不产生写入。</li>
-            <li><strong>只读 + 起草稿</strong>：可以生成 <code>draft_*</code> 草稿，但必须由教师回到「AI 待办」确认后才会落库。</li>
-            <li><strong>不能代教师确认</strong>：Key 没有确认能力，也不能修改权限范围。</li>
-            <li><strong>吊销与轮换</strong>：在「AI 工作台」随时生效，旧 Key 立即失效。</li>
-          </ul>
-          <p class="callout">
-            面向 AI Agent 的完整字段、示例与错误码，请读取
-            <a id="md-url-2" href="#">http://&lt;host&gt;:8080/connect.md</a>。文档无需 Key，也不含真实密钥。
-          </p>
-        </section>
-      </main>
+    <section aria-labelledby="clients">
+      <h2 id="clients">客户端配置</h2>
+      <p class="strong">Claude Desktop / Cursor / Cline：添加自定义 HTTP MCP 服务器，地址填上方 Endpoint，请求头加 <code>X-API-Key</code>。</p>
+      <p class="strong">自研 Agent：按 JSON-RPC 2.0 固定顺序 <code>initialize</code> → <code>tools/list</code> → <code>tools/call</code>；每次请求都带同一个 Key。</p>
+    </section>
 
-      <footer>
-        青芽 SproutLearn · 外部 AI 只能读，或提议；执行权始终在教师手里。
-      </footer>
+    <section aria-labelledby="permissions">
+      <h2 id="permissions">权限边界</h2>
+      <p>Key 只保存哈希；每次调用都会记录时间、工具、状态与范围快照。</p>
+      <ul class="steps">
+        <li><strong>只读</strong>：仅能读取授权班级的数据，不产生写入。</li>
+        <li><strong>只读 + 起草稿</strong>：可以生成 <code>draft_*</code> 草稿，但必须由教师回到「AI 待办」确认后才会落库。</li>
+        <li><strong>不能代教师确认</strong>：Key 没有确认能力，也不能修改权限范围。</li>
+        <li><strong>吊销与轮换</strong>：在「AI 工作台」随时生效，旧 Key 立即失效。</li>
+      </ul>
+      <p class="callout">面向 AI Agent 的完整字段、示例与错误码，请读取 <a id="md-url-2" href="#">http://&lt;host&gt;:8080/connect.md</a>。文档无需 Key，也不含真实密钥。</p>
+    </section>
+
+    <section aria-labelledby="revoke">
+      <h2 id="revoke">吊销与轮换</h2>
+      <p class="strong">在「AI 工作台」可以随时吊销或轮换 Key。生效后旧 Key 立即失效，需要把新 Key 更新到客户端。</p>
+      <p>平台只保存 Key 的哈希；明文只在创建时显示一次。</p>
+    </section>
+
+    <section class="faq" aria-labelledby="faq">
+      <h2 id="faq">常见问题</h2>
+      <h3 id="faq-401">返回 401 或提示 Key 无效？</h3>
+      <p>先确认请求头是 <code>X-API-Key</code>、值完整，且没有在「AI 工作台」被吊销或轮换。</p>
+      <h3 id="faq-empty">工具返回空数据？</h3>
+      <p>确认 Key 的授权范围包含请求的 <code>class_id</code>，且该班级已有对应数据；参数以 <code>tools/list</code> 的实时返回为准。</p>
+      <h3 id="faq-draft">草稿创建后在哪里确认？</h3>
+      <p>教师登录平台，在「AI 待办」确认后才会落库；Key 本身不能确认，也不能直接修改权限范围。</p>
+      <h3 id="faq-publish">为什么不能直接发布试卷？</h3>
+      <p>写操作只能生成 <code>draft_*</code> 草稿；没有教师确认，平台不会执行发布或导入。</p>
+    </section>
+
+    <footer>青芽 SproutLearn · 外部 AI 只能读，或提议；执行权始终在教师手里。</footer>
+  </article>
+</main>
+
+<aside class="toc" aria-label="本页目录">
+  <p class="toc__title">本页目录</p>
+  <ul class="toc__list" id="toc-list"></ul>
+</aside>
     </div>
 
+    <div class="scrim" hidden></div>
+    <noscript><style>.toc,.menu-btn{display:none!important}.sidebar{position:static;visibility:visible;transform:none;max-height:none;width:auto}</style></noscript>
+
     <script>
-      (function () {
-        var host = location.hostname || '<host>'
-        var mcp = 'http://' + host + ':8080/mcp'
-        var md = 'http://' + host + ':8080/connect.md'
-        document.getElementById('mcp-url').textContent = mcp
-        ;['md-url', 'md-url-2'].forEach(function (id) {
-          var node = document.getElementById(id)
-          if (!node) return
-          node.textContent = md
-          node.setAttribute('href', md)
-        })
-      })()
+(function(){
+  var host=location.hostname||'<host>',mcp='http://'+host+':8080/mcp',md='http://'+host+':8080/connect.md'
+  document.getElementById('mcp-url').textContent=mcp
+  ;['md-url','md-url-2'].forEach(function(id){var n=document.getElementById(id);if(!n)return;n.textContent=md;n.setAttribute('href',md)})
+  var article=document.querySelector('article'),nav=document.getElementById('docs-nav'),toc=document.getElementById('toc-list');
+  var menu=document.querySelector('.menu-btn'),scrim=document.querySelector('.scrim');
+  var headings=[].filter.call(article.querySelectorAll('[id]'),function(el){return /^H[123]$/.test(el.tagName)})
+  var groups={start:['overview','get-key','endpoint','flow'],tools:['tools','tools-read','tools-draft'],practice:['quickstart','curl','clients'],safety:['permissions','revoke','faq','faq-401','faq-empty','faq-draft','faq-publish']}
+  var currentGroup='',visible={},drawerOpen=false,pinned=''
+  var reduce=window.matchMedia('(prefers-reduced-motion: reduce)')
+  function clearPin(){pinned=''}
+  ;['wheel','touchstart','pointerdown','keydown'].forEach(function(ev){window.addEventListener(ev,clearPin,{passive:true})})
+  function groupOf(id){for(var k in groups)if(groups[k].indexOf(id)>-1)return k;return ''}
+  function renderToc(group){
+    toc.innerHTML=''
+    headings.forEach(function(h){
+      if(h.tagName==='H1'||groupOf(h.id)!==group)return
+      var li=document.createElement('li'),a=document.createElement('a')
+      li.className=h.tagName==='H3'?'toc--h3':''
+      a.href='#'+h.id;a.setAttribute('data-anchor',h.id);a.textContent=h.textContent.trim()
+      li.appendChild(a);toc.appendChild(li)
+    })
+  }
+  function setActive(id){
+    if(!id)return
+    var group=groupOf(id),link=nav.querySelector('a[data-anchor="'+id+'"]')
+    if(!link){
+      var i=headings.findIndex(function(h){return h.id===id})
+      for(i--;i>=0&&!link;i--)link=nav.querySelector('a[data-anchor="'+headings[i].id+'"]')
+    }
+    [].forEach.call(nav.querySelectorAll('a[aria-current]'),function(a){a.removeAttribute('aria-current')})
+    if(link)link.setAttribute('aria-current','true')
+    if(group&&group!==currentGroup){
+      var d=nav.querySelector('details[data-group="'+group+'"]')
+      if(d)d.open=true
+      renderToc(group);currentGroup=group
+    }
+    [].forEach.call(toc.querySelectorAll('a[aria-current]'),function(a){a.removeAttribute('aria-current')})
+    var active=toc.querySelector('a[data-anchor="'+id+'"]')
+    if(active)active.setAttribute('aria-current','true')
+  }
+  var observer=new IntersectionObserver(function(entries){
+    entries.forEach(function(e){visible[e.target.id]=e.isIntersecting})
+    if(pinned)return
+    var next=headings.find(function(h){return visible[h.id]})
+    if(next)setActive(next.id)
+  },{rootMargin:'-72px 0px -65% 0px',threshold:0})
+  headings.forEach(function(h){observer.observe(h)})
+  function closeDrawer(focusMenu){
+    if(!drawerOpen)return
+    drawerOpen=false;nav.classList.remove('is-open');scrim.hidden=true
+    menu.setAttribute('aria-expanded','false');document.body.style.overflow=''
+    if(focusMenu)menu.focus()
+  }
+  function openDrawer(){
+    drawerOpen=true;nav.classList.add('is-open');scrim.hidden=false
+    menu.setAttribute('aria-expanded','true');document.body.style.overflow='hidden'
+    var first=nav.querySelector('a');if(first)first.focus()
+  }
+  menu.addEventListener('click',function(){drawerOpen?closeDrawer(true):openDrawer()})
+  scrim.addEventListener('click',function(){closeDrawer(true)})
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&drawerOpen){e.preventDefault();closeDrawer(true)}
+  })
+  document.addEventListener('click',function(e){
+    var link=e.target.closest('a[data-anchor]')
+    if(!link)return
+    var id=link.getAttribute('data-anchor'),target=document.getElementById(id)
+    if(!target)return
+    e.preventDefault()
+    target.scrollIntoView({behavior:reduce.matches?'auto':'smooth',block:'start'})
+    history.replaceState(null,'','#'+id);setActive(id)
+    if(link.closest('.toc'))pinned=id
+    closeDrawer(true)
+  })
+  setActive('overview')
+  if(location.hash.length>1){
+    var initial=document.getElementById(location.hash.slice(1))
+    if(initial){initial.scrollIntoView({block:'start'});setActive(initial.id)}
+  }
+})()
     </script>
   </body>
 </html>
