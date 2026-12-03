@@ -753,6 +753,7 @@ onMounted(() => {
 
 .form-foot {
   margin: 26px 0 0;
+  text-align: center;
   font-size: 11px;
   line-height: 1.7;
   color: var(--color-ink-3);
