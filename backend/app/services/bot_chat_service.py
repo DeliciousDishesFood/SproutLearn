@@ -8,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from concurrent.futures import as_completed
 
 from loguru import logger
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -17,6 +16,7 @@ from app.models.knowledge_chunk import KnowledgeChunk
 from app.services import vector_service
 from app.services.llm.base import AllProvidersFailed, LLMResult
 from app.services.llm.router import build_router
+from app.services.retrieval import lexical
 from app.utils import cache_keys
 
 UNKNOWN_HELP = "未识别命令。发送“帮助”查看可用命令。"
@@ -109,62 +109,31 @@ def _redis():
     return get_redis_client()
 
 
-_STOP_TERMS = {"是多少", "多少", "什么", "怎么", "请问", "学校", "班级"}
-
-
 def _terms(question: str) -> list[str]:
-    """切分检索词：2–4 字滑动窗口，去停用词，短词优先，最多 10 个。"""
-    raw = re.findall(r"[A-Za-z0-9]{2,}|[\u4e00-\u9fff]{2,}", question or "")
-    terms: list[str] = []
-    for token in raw:
-        candidates: list[str] = [token] if token.isascii() else []
-        if not token.isascii():
-            for size in (2, 3, 4):
-                candidates.extend(token[i : i + size] for i in range(0, len(token) - size + 1))
-        for item in candidates:
-            item = item.strip()
-            if (
-                len(item) >= 2
-                and item not in _STOP_TERMS
-                and item not in terms
-            ):
-                terms.append(item)
-    return terms[:10]
+    """切分检索词：长词优先（整句 → 4 字 → 3 字 → 2 字），去停用词。"""
+    return lexical.terms(question)
 
 
 def _keyword_chunks(
     db: Session, *, class_id: int, question: str, limit: int
 ) -> tuple[list[KnowledgeChunk], int]:
-    terms = _terms(question)
-    query = db.query(KnowledgeChunk).filter(KnowledgeChunk.class_id == class_id)
-    if terms:
-        query = query.filter(
-            or_(
-                *(
-                    [KnowledgeChunk.content.contains(term, autoescape=True) for term in terms]
-                    + [KnowledgeChunk.doc_name.contains(term, autoescape=True) for term in terms]
-                )
-            )
-        )
-    else:
-        query = query.filter(KnowledgeChunk.content.contains((question or "")[:20], autoescape=True))
-    candidates = query.limit(50).all()
-    scored: list[tuple[int, int, KnowledgeChunk]] = []
-    for row in candidates:
-        content = row.content or ""
-        score = sum(len(term) for term in terms if term in content)
-        if any(term in (row.doc_name or "") for term in terms):
-            score += 2
-        scored.append((score, row.id, row))
-    scored.sort(key=lambda item: (-item[0], item[1]))
-    return [row for _, _, row in scored[:limit]], (scored[0][0] if scored else 0)
+    hits = lexical.search(db, class_id=class_id, question=question, limit=limit)
+    return [hit.row for hit in hits], (hits[0].raw if hits else 0)
 
 
 def retrieve_chunks_with_meta(
     db: Session, *, class_id: int, question: str, limit: int = 4
 ) -> tuple[list[KnowledgeChunk], dict]:
-    """QQ 检索：向量优先（阈值 0.35），失败/空结果降级关键词打分。"""
+    """QQ 检索：词面长词命中 + 向量语义结果混合排序。"""
     started = time.perf_counter()
+    lexical_hits: list[lexical.LexicalHit] = []
+    try:
+        # 词面检索走本地 MySQL，十几毫秒即可返回，先拿到实体名/电话类强命中
+        lexical_hits = lexical.search(
+            db, class_id=class_id, question=question, limit=max(limit * 2, 8)
+        )
+    except Exception as exc:  # noqa: BLE001 - 词面失败不影响向量
+        logger.warning("qq lexical search failed: {}", type(exc).__name__)
     hits: list[dict] = []
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qq-vector")
     future = pool.submit(
@@ -174,7 +143,7 @@ def retrieve_chunks_with_meta(
         max(6, limit),
     )
     try:
-        # QQ 首包优先：向量超过 500ms 直接降级，后台线程自行结束
+        # QQ 首包优先：向量超过 450ms 直接降级，后台线程自行结束
         hits = future.result(timeout=0.45) or []
     except FuturesTimeout:
         future.cancel()
@@ -183,8 +152,7 @@ def retrieve_chunks_with_meta(
         logger.warning("qq vector search failed: {}", type(exc).__name__)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    vector_ids: list[int] = []
-    vector_scores: list[float] = []
+    vector_scores: dict[int, float] = {}
     for hit in hits or []:
         score = float(hit.get("score") or 0)
         if score < 0.35:
@@ -194,21 +162,37 @@ def retrieve_chunks_with_meta(
             kid = int(payload.get("knowledge_id") or hit.get("id"))
         except (TypeError, ValueError):
             continue
-        vector_ids.append(kid)
-        vector_scores.append(score)
-    if vector_ids:
-        rows = (
-            db.query(KnowledgeChunk)
-            .filter(KnowledgeChunk.id.in_(vector_ids))
-            .all()
+        vector_scores[kid] = max(vector_scores.get(kid, 0.0), score)
+    lexical_raw = {hit.row.id: hit.raw for hit in lexical_hits}
+    fused: dict[int, float] = dict(vector_scores)
+    for hit in lexical_hits:
+        fused[hit.row.id] = max(fused.get(hit.row.id, 0.0), hit.strength)
+    if fused:
+        order = sorted(
+            fused.items(),
+            key=lambda item: (
+                -item[1],
+                -lexical_raw.get(item[0], 0),
+                -vector_scores.get(item[0], 0.0),
+                item[0],
+            ),
         )
+        ids = [kid for kid, _ in order[:limit]]
+        rows = db.query(KnowledgeChunk).filter(KnowledgeChunk.id.in_(ids)).all()
         by_id = {row.id: row for row in rows if row.class_id == class_id and (row.content or "").strip()}
-        ordered = [by_id[kid] for kid in vector_ids if kid in by_id][:limit]
+        ordered = [by_id[kid] for kid in ids if kid in by_id]
         if ordered:
+            if vector_scores and lexical_hits:
+                mode = "hybrid"
+            elif vector_scores:
+                mode = "vector"
+            else:
+                mode = "keyword"
+            top = round(max(fused[kid] for kid in ids), 3)
             return ordered, {
-                "mode": "vector",
+                "mode": mode,
                 "hit_count": len(ordered),
-                "top_score": round(max(vector_scores), 3),
+                "top_score": top,
                 "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
             }
     chunks, top_score = _keyword_chunks(db, class_id=class_id, question=question, limit=limit)

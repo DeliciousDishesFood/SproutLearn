@@ -42,8 +42,10 @@ def test_vector_hits_keep_vector_order(client, teacher, klass, monkeypatch):
         chunks, meta = bot_chat_service.retrieve_chunks_with_meta(
             db, class_id=klass["id"], question="值班电话",
         )
-        assert meta["mode"] == "vector"
-        assert [row.id for row in chunks] == [rows[2].id, rows[0].id]
+        assert meta["mode"] == "hybrid"
+        # 词面同分时按向量分排序，向量的 Top1/Top2 仍在前两位
+        assert [row.id for row in chunks[:2]] == [rows[2].id, rows[0].id]
+        assert {row.id for row in chunks} == {row.id for row in rows}
 
 
 def test_vector_failure_uses_keyword_score_and_tie_stable(client, teacher, klass, monkeypatch):
@@ -65,8 +67,37 @@ def test_vector_failure_uses_keyword_score_and_tie_stable(client, teacher, klass
         assert {row.id for row in chunks[1:]} == {rows[1].id}
 
 
-def test_terms_prefer_short_and_drop_stopwords():
+def test_terms_prefer_long_words_and_drop_stopwords():
     terms = bot_chat_service._terms("学校值班电话是多少")
-    assert "值班" in terms and "电话" in terms
+    assert "值班电话" in terms and "值班" in terms and "电话" in terms
     assert "学校" not in terms and "是多少" not in terms
-    assert len(terms) <= 10
+    assert len(terms) <= 24
+
+
+def test_entity_question_recalls_far_chunk(client, teacher, klass, monkeypatch):
+    """实体名 + 业务词要能召回到文档后段的电话表格切片（不被通用词淹没）。"""
+    with client.testing_session() as db:
+        filler = [("简介", f"校园通知 学院 电话 第{i}条") for i in range(80)]
+        rows = _seed(db, klass["id"], teacher["user"]["id"], filler + [
+            ("简介", "重庆商务职业学院简介 学校设有会计金融学院、人工智能学院等二级学院。"),
+            (
+                "手册",
+                "十、各二级学院学团办联系方式 序号 学院 联系电话 "
+                "1 会计金融学院 61768233 2 建筑工程学院 61691086 3 人工智能学院 61768240",
+            ),
+            ("手册", "学生校内办事指南及办公电话 一、校园值班电话 校园24小时值班电话：13368352252"),
+        ])
+        answer_chunk = rows[-2]
+        monkeypatch.setattr(bot_chat_service.vector_service, "search", lambda *a, **k: [])
+        questions = (
+            "人工智能学院值班电话",
+            "人工智能学院电话是多少",
+            "人工智能学院的办公电话",
+            "请问人工智能学院值班电话多少",
+            "人工智能学院联系电话",
+        )
+        for question in questions:
+            chunks, meta = bot_chat_service.retrieve_chunks_with_meta(
+                db, class_id=klass["id"], question=question, limit=3,
+            )
+            assert answer_chunk.id in {row.id for row in chunks}, (question, meta)

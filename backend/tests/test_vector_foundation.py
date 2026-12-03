@@ -221,3 +221,54 @@ def test_retrieval_keyword_failure_is_degraded(monkeypatch):
     assert result.items == []
     assert result.degraded is True
     assert result.reason == "keyword_error"
+
+
+def test_retrieval_hybrid_recalls_entity_chunk(client, teacher, klass, monkeypatch):
+    """向量无命中时，词面检索仍要召回到实体名+业务词所在的切片。"""
+    from app.config import get_settings
+    from app.models.knowledge_chunk import KnowledgeChunk
+    from app.models.knowledge_doc import KnowledgeDoc
+
+    class EmptyStore:
+        def search(self, vector, filters, top_k):
+            return []
+
+    monkeypatch.setattr(get_settings(), "vector_index_enabled", True)
+    with client.testing_session() as db:
+        doc = KnowledgeDoc(
+            class_id=klass["id"], course_name="学生手册", title="学生手册",
+            file_name="manual.txt", file_ext="txt", file_size=100,
+            file_path="/tmp/manual.txt", file_hash="b" * 64, status=2,
+            created_by=teacher["user"]["id"],
+        )
+        db.add(doc)
+        db.commit()
+        db.refresh(doc)
+        rows = []
+        for idx, content in enumerate([
+            "重庆商务职业学院简介 学校设有会计金融学院、人工智能学院等二级学院。",
+            "十、各二级学院学团办联系方式 3 人工智能学院 联系电话 61768240",
+        ]):
+            row = KnowledgeChunk(
+                doc_id=doc.id, class_id=klass["id"], doc_name="学生手册",
+                chunk_index=idx, content=content, char_count=len(content),
+            )
+            db.add(row)
+            rows.append(row)
+        db.commit()
+        for row in rows:
+            db.refresh(row)
+        result = retrieve(
+            "人工智能学院电话",
+            SubjectScope(
+                role="teacher", subject_id=teacher["user"]["id"],
+                class_ids=(klass["id"],), layer="management",
+            ),
+            db=db,
+            store=EmptyStore(),
+            embedder=EmbeddingClient([FakeProvider()]),
+        )
+        ids = [item["knowledge_id"] for item in result.items]
+        assert result.mode == "keyword"
+        assert rows[1].id in ids
+        assert ids[0] == rows[1].id

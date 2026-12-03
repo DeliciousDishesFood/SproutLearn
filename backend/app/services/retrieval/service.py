@@ -12,9 +12,9 @@ from app.config import get_settings
 from app.deps import CurrentUser
 from app.models.class_ import Class
 from app.models.class_enrollment import ClassEnrollment
-from app.models.knowledge_chunk import KnowledgeChunk
 from app.services import vector_service
 from app.services.llm.embedding import EmbeddingClient
+from app.services.retrieval import lexical
 
 MAX_QUERY_CHARS = 500
 logger = logging.getLogger(__name__)
@@ -146,54 +146,98 @@ def retrieve(
         degraded_reason = "vector_error"
     else:
         degraded_reason = None
-    items = [
-        {
-            "knowledge_id": hit.get("payload", {}).get("knowledge_id"),
-            "doc_id": hit.get("payload", {}).get("doc_id"),
-            "class_id": hit.get("payload", {}).get("class_id"),
-            "score": float(hit.get("score", 0)),
-        }
-        for hit in hits
-        if float(hit.get("score", 0)) >= score_threshold
-    ]
-    if items:
-        return RetrievalResult(items=items, mode="vector", degraded=False, original_len=original_len)
 
-    # DQ-08：空向量默认不回关键词；配置开启才回退
-    if db is not None and get_settings().retrieval_empty_fallback:
+    # 混合检索：向量负责语义召回，词面负责实体名/电话这类细粒度召回
+    lexical_hits: list[lexical.LexicalHit] = []
+    lexical_error = False
+    if db is not None:
         try:
-            rows = (
-                db.query(KnowledgeChunk)
-                .filter(
-                    KnowledgeChunk.class_id == class_id,
-                    KnowledgeChunk.content.like(f"%{text}%"),
-                )
-                .limit(top_k)
-                .all()
+            lexical_hits = lexical.search(
+                db,
+                class_id=class_id,
+                question=text,
+                limit=max(top_k * 2, 8),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - 词面失败不阻塞向量结果
+            lexical_error = True
             logger.warning(f"assistant_retrieval reason=keyword_error class_id={class_id} err={type(exc).__name__}")
-            return RetrievalResult(items=[], mode="keyword", degraded=True, original_len=original_len, reason="keyword_error")
-        fallback = [
+
+    merged: dict[int, dict[str, Any]] = {}
+    for hit in hits:
+        payload = hit.get("payload") or {}
+        try:
+            knowledge_id = int(payload.get("knowledge_id") or hit.get("id"))
+        except (TypeError, ValueError):
+            continue
+        merged[knowledge_id] = {
+            "knowledge_id": knowledge_id,
+            "doc_id": payload.get("doc_id"),
+            "class_id": payload.get("class_id"),
+            "vector": float(hit.get("score", 0)),
+            "lexical": 0.0,
+            "lexical_raw": 0,
+        }
+    for hit in lexical_hits:
+        item = merged.setdefault(
+            hit.row.id,
             {
-                "knowledge_id": row.id,
-                "doc_id": row.doc_id,
-                "class_id": row.class_id,
-                "score": 0.0,
-            }
-            for row in rows
-        ]
-        return RetrievalResult(
-            items=fallback,
-            mode="keyword",
-            degraded=True,
-            original_len=original_len,
-            reason=degraded_reason or "fallback",
+                "knowledge_id": hit.row.id,
+                "doc_id": hit.row.doc_id,
+                "class_id": hit.row.class_id,
+                "vector": 0.0,
+                "lexical": 0.0,
+                "lexical_raw": 0,
+            },
         )
+        item["lexical"] = max(item["lexical"], hit.strength)
+        item["lexical_raw"] = max(item["lexical_raw"], hit.raw)
+
+    items: list[dict[str, Any]] = []
+    for item in merged.values():
+        vector_score = item["vector"]
+        lexical_score = item["lexical"]
+        # 向量结果按阈值过滤；词面强命中（3 字以上）本身即可信
+        if vector_score < score_threshold and lexical_score < 0.5:
+            continue
+        items.append({**item, "score": round(max(vector_score, lexical_score), 3)})
+    items.sort(
+        key=lambda item: (
+            -item["score"],
+            -item["lexical_raw"],
+            -item["lexical"],
+            -item["vector"],
+            item["knowledge_id"],
+        )
+    )
+    items = items[: max(top_k, 1)]
+    for item in items:
+        item.pop("vector", None)
+        item.pop("lexical", None)
+        item.pop("lexical_raw", None)
+
+    if not items:
+        if lexical_error:
+            return RetrievalResult(
+                items=[],
+                mode="keyword",
+                degraded=True,
+                original_len=original_len,
+                reason="keyword_error",
+            )
+        return RetrievalResult(
+            items=[],
+            mode="vector",
+            degraded=degraded_reason is not None,
+            original_len=original_len,
+            reason=degraded_reason,
+        )
+
+    has_vector = any(float(hit.get("score", 0)) >= score_threshold for hit in hits)
+    mode = "hybrid" if has_vector and lexical_hits else ("vector" if has_vector else "keyword")
     return RetrievalResult(
-        items=[],
-        mode="vector",
-        degraded=degraded_reason is not None,
+        items=items,
+        mode=mode,
+        degraded=degraded_reason is not None or lexical_error,
         original_len=original_len,
-        reason=degraded_reason,
+        reason=degraded_reason or ("keyword_error" if lexical_error else None),
     )
