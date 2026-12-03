@@ -721,3 +721,25 @@ def test_qq_answer_formats_markdown_and_splits_messages():
     assert len(chunks) >= 2
     assert all(len(chunk) <= bot_chat_service._QQ_CHUNK_CHARS for chunk in chunks)
     assert chunks[0].startswith("第一段")
+
+
+def test_teacher_sees_own_announcement_in_inbox(client, teacher_token, klass):
+    """教师发公告后，自己的通知中心要能看到这条公告，而不是一直空白。"""
+    response = client.post(
+        f"/api/v1/classes/{klass['id']}/announcements",
+        headers=auth(teacher_token),
+        json={"title": "期中安排", "body": "下周三上午随堂测验"},
+    )
+    assert response.status_code == 200, response.text
+    items = client.get(
+        "/api/v1/notifications?page_size=50", headers=auth(teacher_token)
+    ).json()["data"]["items"]
+    note = next(item for item in items if item["type"] == "class_announcement")
+    assert note["title"] == "期中安排"
+    assert "随堂测验" in note["body"]
+    assert note["target_path"] == f"/teacher/classes/{klass['id']}"
+    assert note["is_read"] is True
+    unread = client.get(
+        "/api/v1/notifications/unread-count", headers=auth(teacher_token)
+    ).json()["data"]["count"]
+    assert unread == 0

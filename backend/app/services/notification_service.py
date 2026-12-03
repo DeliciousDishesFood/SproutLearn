@@ -196,6 +196,21 @@ def announce(
         body=body,
         target_path="/student/notifications",
     )
+    # 教师自己也留一条发送记录，否则发完公告通知中心仍是空的
+    self_note = add(
+        db,
+        recipient_role="teacher",
+        recipient_id=current.user_id,
+        class_id=class_id,
+        type="class_announcement",
+        title=title,
+        body=body,
+        target_path=f"/teacher/classes/{class_id}",
+        payload={"recipient_count": count},
+    )
+    # 自己发的公告不再提醒未读，只作为发送记录
+    self_note.is_read = 1
+    self_note.read_at = now_naive()
     db.commit()
     from app.services.qq_bot import notifier
 
