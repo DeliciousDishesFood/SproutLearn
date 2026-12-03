@@ -743,3 +743,36 @@ def test_teacher_sees_own_announcement_in_inbox(client, teacher_token, klass):
         "/api/v1/notifications/unread-count", headers=auth(teacher_token)
     ).json()["data"]["count"]
     assert unread == 0
+
+
+def test_review_writes_teacher_grading_notification_once(client, teacher_token, klass, student):
+    """批改完成后教师端要有一条「批改完成」动态，且重复改分不刷屏。"""
+    ids = _import(client, teacher_token, klass["id"], _questions())
+    paper = _paper(client, teacher_token, klass["id"], ids)
+    attempt = client.post(
+        f"/api/v1/papers/{paper['id']}/attempts", headers=auth(student["token"])
+    ).json()["data"]
+    client.put(
+        f"/api/v1/attempts/{attempt['id']}/answers/{ids[0]}",
+        headers=auth(student["token"]),
+        json={"answer": False},
+    )
+    assert client.post(
+        f"/api/v1/attempts/{attempt['id']}/submit", headers=auth(student["token"])
+    ).status_code == 200
+    with client.testing_session() as db:
+        record_id = db.query(AnswerRecord).filter(AnswerRecord.attempt_id == attempt["id"]).one().id
+    for _ in range(2):
+        reviewed = client.post(
+            f"/api/v1/attempts/{attempt['id']}/reviews",
+            headers=auth(teacher_token),
+            json={"answer_record_id": record_id, "new_score": 1, "comment": "订正"},
+        )
+        assert reviewed.status_code == 200, reviewed.text
+    items = client.get(
+        "/api/v1/notifications?page_size=50", headers=auth(teacher_token)
+    ).json()["data"]["items"]
+    graded_notes = [item for item in items if item["type"] == "grading_reviewed"]
+    assert len(graded_notes) == 1
+    assert graded_notes[0]["title"] == f"批改完成：{paper['title']}"
+    assert graded_notes[0]["target_path"] == f"/teacher/papers/{paper['id']}/attempts"

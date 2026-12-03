@@ -513,6 +513,7 @@ def review_attempt(
         raise AppException(ErrorCode.ROLE_FORBIDDEN, "角色无权限")
     if attempt.status not in ("submitted", "graded"):
         raise AppException(ErrorCode.ATTEMPT_SUBMITTED, "本次作答尚未提交，不能复核")
+    already_graded = attempt.status == "graded"
     record = db.get(AnswerRecord, payload.answer_record_id)
     if record is None or record.attempt_id != attempt.id:
         raise AppException(ErrorCode.NOT_FOUND, "作答记录不存在")
@@ -564,6 +565,21 @@ def review_attempt(
         target_path=f"/student/attempts/{attempt.id}/result",
         payload={"attempt_id": attempt.id, "total_score": float(attempt.total_score)},
     )
+    # 教师端「批改完成」动态：只在本次attempt首次批改时写一条，避免多次改分刷屏
+    if not already_graded:
+        klass = db.get(Class, paper.class_id)
+        if klass is not None:
+            notification_service.add(
+                db,
+                recipient_role="teacher",
+                recipient_id=klass.teacher_id,
+                class_id=paper.class_id,
+                type="grading_reviewed",
+                title=f"批改完成：{paper.title}",
+                body=f"学生 #{attempt.student_id} 已完成批改，总分 {attempt.total_score}",
+                target_path=f"/teacher/papers/{paper.id}/attempts",
+                payload={"paper_id": paper.id, "attempt_id": attempt.id},
+            )
     try:
         db.commit()
     except Exception:
