@@ -62,7 +62,7 @@ async function load(): Promise<void> {
   loading.value = true
   errorText.value = ''
   try {
-    const rows = await uiStore.loadClasses(true)
+    const rows = await uiStore.loadClasses()
     if (uiStore.state.error && !rows.length) throw new Error(uiStore.state.error)
     if (!rows.length) {
       data.value = null

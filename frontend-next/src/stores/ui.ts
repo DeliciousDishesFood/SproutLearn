@@ -50,9 +50,9 @@ const currentClass = computed<ClassOption | null>(() => {
   return state.classes.find((item) => item.id === session.activeClassId.value) ?? null
 })
 
-async function loadClasses(force = false): Promise<ClassOption[]> {
-  if (!session.isLoggedIn.value) return []
-  if (state.loaded && !force) return state.classes
+let inflight: Promise<ClassOption[]> | null = null
+
+async function fetchClasses(): Promise<ClassOption[]> {
   state.loading = true
   state.error = ''
   try {
@@ -79,6 +79,29 @@ async function loadClasses(force = false): Promise<ClassOption[]> {
   } finally {
     state.loading = false
   }
+}
+
+async function loadClasses(force = false): Promise<ClassOption[]> {
+  if (!session.isLoggedIn.value) return []
+  if (state.loaded && !force) return state.classes
+  if (inflight) return inflight
+  inflight = fetchClasses()
+  try {
+    return await inflight
+  } finally {
+    inflight = null
+  }
+}
+
+/** 用页面已拉到的列表回填全局班级状态，避免再发一次 page_size=50。 */
+function setClasses(rows: ClassListItem[]): void {
+  state.classes = rows.map(fromTeacher)
+  if (state.teacherClassId === null) state.teacherClassId = state.classes[0]?.id ?? null
+  state.classes = state.classes.map((item) => ({
+    ...item,
+    active: item.id === state.teacherClassId,
+  }))
+  state.loaded = true
 }
 
 /** 学生切班唯一入口：activate → 更新 user → 可见提示。 */
@@ -128,6 +151,7 @@ export const uiStore = {
   currentClass,
   loading: computed(() => state.loading),
   loadClasses,
+  setClasses,
   activateStudentClass,
   setTeacherClass,
   openMenu: () => {

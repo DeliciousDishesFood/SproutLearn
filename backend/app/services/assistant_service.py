@@ -369,7 +369,7 @@ def generate_stream(
     state["degraded"] = False
     yielded = False
     try:
-        for chunk in router.chat_stream(messages, max_tokens=2048, temperature=0.3):
+        for chunk in router.chat_stream(messages, max_tokens=1200, temperature=0.3):
             if not chunk:
                 continue
             yielded = True
@@ -384,7 +384,7 @@ def generate_stream(
         if yielded:
             raise AssistantUnavailable("stream interrupted") from exc
         # 流式完全失败：回退一次同步，标记 degraded
-        result = _chat_result(messages, max_tokens=2048)
+        result = _chat_result(messages, max_tokens=1200)
         state["degraded"] = True
         content = _pii(result.content).strip()
         if not content:
@@ -394,7 +394,7 @@ def generate_stream(
 
 def generate(ctx: AssistantContext, outcome: assistant_tools.ToolOutcome | None) -> tuple[str, bool]:
     messages = _messages(ctx, [outcome] if outcome is not None else None)
-    result = _chat_result(messages, max_tokens=2048)
+    result = _chat_result(messages, max_tokens=1200)
     content = _pii(result.content).strip()
     llm_degraded = bool(result.degraded)
     if not content:

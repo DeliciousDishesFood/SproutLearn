@@ -255,7 +255,7 @@ export function useSse(options: UseSseOptions = {}) {
 
   function armIdle(): void {
     if (idleTimer) clearTimeout(idleTimer)
-    idleTimer = setTimeout(() => abortWith('回答中断'), options.idleTimeoutMs ?? 30000)
+    idleTimer = setTimeout(() => abortWith('回答中断'), options.idleTimeoutMs ?? 45000)
   }
 
   function close(): void {
@@ -293,7 +293,7 @@ export function useSse(options: UseSseOptions = {}) {
     const local = controller
     const token = options.token ?? localStorage.getItem(TOKEN_KEY)
 
-    totalTimer = setTimeout(() => abortWith('回答超时'), options.totalTimeoutMs ?? 120000)
+    totalTimer = setTimeout(() => abortWith('回答超时'), options.totalTimeoutMs ?? 90000)
     connectTimer = setTimeout(() => abortWith('连接超时，请重试'), options.connectTimeoutMs ?? 10000)
 
     let response: Response
@@ -418,6 +418,7 @@ export function useSse(options: UseSseOptions = {}) {
         terminal = true
       }
 
+      if (!terminal) armIdle()
       options.onEvent?.(event)
     }
 
@@ -463,7 +464,6 @@ export function useSse(options: UseSseOptions = {}) {
       while (!terminal) {
         const { done: streamDone, value } = await reader.read()
         if (streamDone) break
-        armIdle()
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
         let boundary = buffer.indexOf('\n\n')
         while (boundary >= 0 && !terminal) {

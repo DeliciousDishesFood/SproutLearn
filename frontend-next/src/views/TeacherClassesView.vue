@@ -64,7 +64,7 @@ async function load(reset = true): Promise<void> {
       classes.value = [...classes.value, ...rows.filter((item) => !seen.has(item.id))]
     }
     total.value = result.total ?? rows.length
-    uiStore.loadClasses(true)
+    if (reset && page.value === 1) uiStore.setClasses(rows)
   } catch (cause) {
     if (reset) classes.value = []
     errorText.value = messageOf(cause, '班级加载失败')
