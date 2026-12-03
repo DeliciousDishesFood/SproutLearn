@@ -136,7 +136,8 @@ class Settings(BaseSettings):
     qq_bot_enabled: bool = False
     qq_bot_gateway_url: str = ""
     qq_bot_explain_timeout_seconds: int = 8
-    qq_bot_reply_max_chars: int = 300
+    # 服务器安全上限；教师 bot_chat_max_chars 不得超过此值
+    qq_bot_reply_max_chars: int = 2000
     qq_bot_llm_timeout_seconds: int = 6
     qq_bot_llm_max_tokens: int = 700
 

@@ -206,7 +206,7 @@ def _chat_router(monkeypatch, content=None, raises=None):
     return router
 
 
-def test_ai_budget_is_clamped_to_300_and_free_mode(client, teacher_token, klass, monkeypatch):
+def test_ai_budget_uses_class_config_and_free_mode(client, teacher_token, klass, monkeypatch):
     _config(
         client,
         teacher_token,
@@ -224,9 +224,9 @@ def test_ai_budget_is_clamped_to_300_and_free_mode(client, teacher_token, klass,
             openid="v15-ai",
             question="TCP 和 UDP 有什么区别？",
         )
-        assert len(out) <= 300
+        assert len(out) <= 600
         messages, kwargs = router.last
-        assert "300 字" in messages[0]["content"]
+        assert "600 字" in messages[0]["content"]
         assert kwargs["max_tokens"] <= 700
         assert router.settings.llm_timeout_seconds == 6
 
