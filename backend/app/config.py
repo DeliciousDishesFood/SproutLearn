@@ -158,12 +158,16 @@ class Settings(BaseSettings):
     public_web_base_url: str = ""
 
     # 仅从本地 .env 读取；禁止写入仓库/文档/日志
+    email_provider: str = "smtp"  # smtp | resend（resend 走 HTTPS API，用于屏蔽出网 SMTP 的云环境）
     email_smtp_user: str = ""
     email_smtp_password: str = ""
     email_smtp_host: str = "smtp.qq.com"
     email_smtp_port: int = 465
     email_smtp_from_name: str = "青芽 SproutLearn"
     email_send_timeout_seconds: int = 10
+    resend_api_key: str = ""
+    email_from_address: str = ""
+    email_api_base_url: str = "https://api.resend.com"
 
     # ---------- 模型路由（M2A） ----------
     llm_chain: str = "deepseek,amd,zhipu"
