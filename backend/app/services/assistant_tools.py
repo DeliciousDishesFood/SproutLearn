@@ -120,14 +120,15 @@ def study_overview(db: Session, ctx: ToolContext) -> ToolOutcome:
 
 
 def wrong_questions(db: Session, ctx: ToolContext, args: WrongArgs | None = None) -> ToolOutcome:
+    scope_filters = [Attempt.class_id == ctx.class_id]
+    if ctx.scope.role == "student":
+        scope_filters.append(Attempt.student_id == ctx.scope.subject_id)
     query = (
         db.query(Question.id, Question.stem)
         .join(AnswerRecord, AnswerRecord.question_id == Question.id)
         .join(Attempt, Attempt.id == AnswerRecord.attempt_id)
-        .filter(Attempt.class_id == ctx.class_id, AnswerRecord.is_correct == 0)
+        .filter(*scope_filters, AnswerRecord.is_correct == 0)
     )
-    if ctx.scope.role == "student":
-        query = query.filter(Attempt.student_id == ctx.scope.subject_id)
     if args is not None and args.paper_id is not None:
         paper = db.get(Paper, args.paper_id)
         if paper is None or paper.class_id != ctx.class_id:
@@ -138,6 +139,18 @@ def wrong_questions(db: Session, ctx: ToolContext, args: WrongArgs | None = None
         "class_id": ctx.class_id,
         "items": [{"question_id": qid, "stem_excerpt": (stem or "")[:120]} for qid, stem in rows],
     }
+    if args is not None and args.paper_id is not None:
+        answered = (
+            db.query(func.count(AnswerRecord.id))
+            .join(Attempt, Attempt.id == AnswerRecord.attempt_id)
+            .filter(*scope_filters, Attempt.paper_id == args.paper_id)
+            .scalar()
+            or 0
+        )
+        if not answered:
+            return ToolOutcome("ok", data, "该次练习还没有作答记录")
+        if not rows:
+            return ToolOutcome("ok", data, f"该次练习共作答 {answered} 题，全部答对，没有错题")
     return ToolOutcome("ok", data, f"找到 {len(rows)} 条错题摘要")
 
 
